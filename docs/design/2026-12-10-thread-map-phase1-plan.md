@@ -40,11 +40,11 @@ Inherits the parent plan's Global Constraints. Baseline before this phase: `uv r
 | File | Responsibility |
 |---|---|
 | `src/griot/tasks/model.py` (modify) | expose raw frontmatter as `TaskNote.meta` |
-| `src/griot/config.py` (modify) | carry `workspace`, `projects_dir`, `map` dict |
+| `src/griot/config.py` (modify) | carry `projects_dir`, `map` dict |
 | `src/griot/threads/model.py` | `Thread`, `derive_state`, `resolve_link`, `rings`, `is_changed`, `resolve` |
 | `src/griot/threads/opens.py` | local open log, interest, circling |
 | `src/griot/threads/bites.py` | `pick` |
-| `config.example.toml` (modify) | document the three keys |
+| `config.example.toml` (modify) | document `projects_dir` and `[map]` |
 
 ---
 
