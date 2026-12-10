@@ -88,6 +88,7 @@ class TasksApp(App):
         self.notes: list[TaskNote] = []
         self.map_cfg = resolve_map(cfg.map, cfg.projects_dir, cfg.vault_path, cfg.tasks_dir)
         self.opens_store = opens_store
+        self._view_changed = False
         # filter_idx -1 is the needs view; it only exists when the map is enabled
         self.filter_idx = -1 if self.map_cfg["enabled"] else 0
         self._sig: tuple = ()
@@ -185,7 +186,9 @@ class TasksApp(App):
         today = date.today()
         current = self._current()
         selected_path = self._highlighted_id() if current else None
-        old_idx = getattr(self, "_list").highlighted
+        # a view change keeps the selected task if it is still there, else starts at the top
+        old_idx = None if self._view_changed else self._list.highlighted
+        self._view_changed = False
         self._sig = dir_signature(self.config.tasks_path)
         all_notes = scan(self.config.tasks_path, today)
         if self.map_cfg["enabled"] and park.wake(all_notes, today, datetime.now()):
@@ -468,7 +471,7 @@ class TasksApp(App):
         if idx >= len(FILTERS):
             idx = -1 if self.map_cfg["enabled"] else 0
         self.filter_idx = idx
-        self._list.highlighted = None   # new view: start at the top, not near the old row
+        self._view_changed = True
         self._rescan()
 
     def action_rescan(self) -> None:

@@ -1192,3 +1192,14 @@ async def test_nothing_is_written_when_map_disabled(tmp_path):
     async with app.run_test():
         pass
     assert (d / "Sleeper.md").read_text() == before
+
+
+async def test_f_keeps_the_selected_task_when_it_is_in_the_next_view(tmp_path):
+    _task(tmp_path / "Tasks", "B.md", priority=1, status="In Progress")
+    _task(tmp_path / "Tasks", "C.md", priority=2, status="In Progress")
+    app = TasksApp(config=_cfg(tmp_path), tmux_runner=lambda c: None)
+    async with app.run_test() as pilot:
+        await pilot.press("j")
+        assert app._current().title == "C"
+        await pilot.press("f")          # Open -> In Progress: C is in both
+        assert app._current().title == "C"
