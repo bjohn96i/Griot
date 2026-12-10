@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# griot-park — park or kill the selected thread (x). Park needs a re-entry trigger
+# ("Back When"); Kill sits in the same list. Invoked from a tmux display-popup.
+#   griot-park NOTE_PATH            interactive
+#   griot-park --dump NOTE_PATH     print what fzf would receive (headless testing)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+dump=0
+if [[ "${1:-}" == "--dump" ]]; then dump=1; shift; fi
+NOTE="${1:?usage: griot-park [--dump] NOTE_PATH}"
+py() { uv run --project "$HERE" python -m griot.threads.park "$@"; }
+
+LIST="$(py chips "$NOTE"; printf 'custom…\t__custom__\n'; printf '✕ Kill\t__kill__\n')"
+if (( dump )); then printf '%s\n' "$LIST"; exit 0; fi
+
+command -v fzf >/dev/null || { echo "fzf not installed — brew install fzf"; sleep 2; exit 1; }
+printf '\033[1;33m ⏸ Park \033[0m — %s\n' "$(basename "$NOTE" .md)"
+sel="$(printf '%s\n' "$LIST" \
+  | fzf --with-nth=1 --delimiter=$'\t' --prompt='back when > ' --height=100% --layout=reverse \
+        --header='when should this come back? · ✕ Kill drops it for good' || true)"
+[[ -z "$sel" ]] && exit 0
+value="${sel#*$'\t'}"
+
+fail() { echo "park failed — see above"; sleep 2; exit 1; }
+case "$value" in
+  __kill__) py kill "$NOTE" || fail; exit 0 ;;
+  __custom__)
+    read -r -p "back when (YYYY-MM-DD, or any text) > " value
+    [[ -z "${value// }" ]] && exit 0 ;;
+esac
+
+next="$(py next "$NOTE" || true)"
+printf '\nFirst step on return [enter keeps: %s]\n' "${next:-none}"
+read -r -p "> " step
+step="${step:-$next}"
+py park "$NOTE" "$value" "$step" || fail

@@ -194,3 +194,31 @@ def test_cli_park_and_kill(tmp_path):
 def test_cli_errors_exit_nonzero_without_traceback(tmp_path, capsys):
     assert park.main(["kill", str(tmp_path / "gone.md")], cfg=_cfg(tmp_path)) == 1
     assert "gone.md" in capsys.readouterr().err
+
+
+def test_cli_next_prints_the_current_step(tmp_path, capsys):
+    p = note(tmp_path, "Next: When standup ends, then seed keys")
+    assert park.main(["next", str(p)], cfg=_cfg(tmp_path)) == 0
+    assert capsys.readouterr().out == "When standup ends, then seed keys\n"
+    q = note(tmp_path, "Status: To Do", name="q.md")
+    assert park.main(["next", str(q)], cfg=_cfg(tmp_path)) == 0
+    assert capsys.readouterr().out == "\n"
+
+
+def test_popup_script_dump_lists_chips_custom_and_kill(tmp_path):
+    import shutil
+    import subprocess
+
+    from griot import theme
+
+    if not shutil.which("uv"):
+        pytest.skip("uv not installed")
+    p = note(tmp_path, "Waiting On: Aric")
+    out = subprocess.run([str(theme.REPO_ROOT / "bin" / "griot-park"), "--dump", str(p)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert any(l.startswith("next Monday\t") for l in lines)
+    assert "when Aric replies\twhen Aric replies" in lines
+    assert "someone asks\tsomeone asks" in lines
+    assert lines[-2:] == ["custom…\t__custom__", "✕ Kill\t__kill__"]

@@ -105,7 +105,7 @@ def wake(notes: list[TaskNote], today: date, now: datetime) -> list[Path]:
 
 def main(argv: list[str], cfg: Config | None = None, now: datetime | None = None,
          run=subprocess.run) -> int:
-    """CLI for bin/griot-park: chips PATH | park PATH VALUE [STEP] | kill PATH."""
+    """CLI for bin/griot-park: chips PATH | next PATH | park PATH VALUE [STEP] | kill PATH."""
     cfg, now = cfg or load_config(), now or datetime.now()
     try:
         cmd, path = argv[0], Path(argv[1])
@@ -117,6 +117,8 @@ def main(argv: list[str], cfg: Config | None = None, now: datetime | None = None
             park(path, parse_custom(argv[2]), argv[3] if len(argv) > 3 else None)
         elif cmd == "kill":
             kill(path)
+        elif cmd == "next":
+            print(build(parse_task(path), projects_path=None, tasks_path=cfg.tasks_path).next or "")
         else:
             raise ValueError(f"unknown command {cmd!r}")
     except (OSError, ValueError, IndexError) as e:
