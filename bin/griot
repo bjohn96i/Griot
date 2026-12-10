@@ -40,7 +40,8 @@ print(c.left_percent)
 print(c.right_percent)
 print(c.startup_prompt)
 print(theme.BORDER)
-print(theme.ACCENT)' 2>/dev/null)" \
+print(theme.ACCENT)
+print(1 if c.map.get("enabled") else 0)' 2>/dev/null)" \
   || die "could not read config — check ~/.config/griot/config.toml for invalid TOML (numbers only for latitude/longitude, no N/W suffixes; [theme] name must be vibranium-night, vaporwave-mono or dataterm)"
 CLAUDE_DIR="$(sed -n 1p <<<"$CFG_OUT")"
 LEFT_PCT="$(sed -n 2p <<<"$CFG_OUT")"
@@ -48,6 +49,7 @@ RIGHT_PCT="$(sed -n 3p <<<"$CFG_OUT")"
 STARTUP="$(sed -n 4p <<<"$CFG_OUT")"
 THEME_BORDER="$(sed -n 5p <<<"$CFG_OUT")"
 THEME_ACCENT="$(sed -n 6p <<<"$CFG_OUT")"
+MAP_ENABLED="$(sed -n 7p <<<"$CFG_OUT")"
 # Render the tmux tab-bar conf and glow style for the active theme.
 GEN_DIR="$(uv run --project "$HERE" griot-theme --generate 2>/dev/null)" \
   || die "could not render theme assets (griot-theme --generate)"
@@ -96,6 +98,14 @@ tmux set-hook -t "$SESSION" client-attached \
 tmux send-keys -t "$SESSION:main.0" "uv run --project '$HERE' griot-tasks" C-m
 tmux send-keys -t "$SESSION:main.2" "uv run --project '$HERE' griot-status" C-m
 
+# The thread map is the first window of the centre session when [map].enabled.
+# Added from inside the nested server's own command chain, after the session
+# exists; griot-mapwin is a no-op when the window is already there.
+MAP_CHAIN=""
+if [[ "$MAP_ENABLED" == "1" ]]; then
+  MAP_CHAIN=" \\; run-shell -b '$HERE/bin/griot-mapwin $CENTER'"
+fi
+
 # Center: nested tmux on its own socket with the tab-bar config.
 # The set-option is chained onto the SAME tmux invocation (via \;) so it is
 # guaranteed to run after the nested server/session exists — a separate,
@@ -104,7 +114,7 @@ tmux send-keys -t "$SESSION:main.2" "uv run --project '$HERE' griot-status" C-m
 # after `new-session -A` is idempotent: on re-attach it just re-sets the
 # same value.
 tmux send-keys -t "$SESSION:main.1" \
-  "TMUX= tmux -L griot -f '$GEN_DIR/center.conf' new-session -A -s '$CENTER' -n griot -c '$CLAUDE_DIR' \"$CENTER_CMD\" \; set-option -t '$CENTER' @claude_dir '$CLAUDE_DIR'" C-m
+  "TMUX= tmux -L griot -f '$GEN_DIR/center.conf' new-session -A -s '$CENTER' -n griot -c '$CLAUDE_DIR' \"$CENTER_CMD\" \; set-option -t '$CENTER' @claude_dir '$CLAUDE_DIR'$MAP_CHAIN" C-m
 
 tmux select-pane -t "$SESSION:main.1"
 exec tmux attach -t "$SESSION"

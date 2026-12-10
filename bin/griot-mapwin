@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# griot-mapwin CENTER_SESSION [SOCKET] — add the map as the first window of the
+# centre session, once. Safe to run on every attach.
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+CENTER="$1"
+SOCK="${2:-griot}"
+if tmux -L "$SOCK" list-windows -t "$CENTER" -F '#W' | grep -qx map; then exit 0; fi
+tmux -L "$SOCK" new-window -d -b -t "$CENTER:{start}" -n map "uv run --project '$HERE' griot-map"
