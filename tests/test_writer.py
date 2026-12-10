@@ -140,3 +140,35 @@ def test_set_fields_failed_write_leaves_original(tmp_path, monkeypatch):
         set_fields(p, {"State": "Parked"})
     assert p.read_text() == DOC
     assert [f.name for f in tmp_path.iterdir()] == ["n.md"]
+
+
+def _parsed(tmp_path, text):
+    from griot.tasks.model import parse_task
+    q = tmp_path / "parsed.md"
+    q.write_text(text)
+    n = parse_task(q)
+    assert not n.parse_error, text
+    return n.meta
+
+
+def test_replacing_a_folded_block_value_removes_its_continuation_lines(tmp_path):
+    p = tmp_path / "n.md"
+    p.write_text("---\nStatus: To Do\nNext: >\n  call Bob\n  about X\nPriority: 2\n---\nbody\n")
+    set_fields(p, {"Next": '"call Bob"'})
+    assert p.read_text() == '---\nStatus: To Do\nNext: "call Bob"\nPriority: 2\n---\nbody\n'
+    assert _parsed(tmp_path, p.read_text())["Next"] == "call Bob"
+
+
+def test_replacing_a_key_that_holds_a_block_list_removes_the_list(tmp_path):
+    p = tmp_path / "n.md"
+    p.write_text("---\nStatus: To Do\nNext:\n- a\n- b\nPriority: 2\n---\nb\n")
+    set_fields(p, {"Next": "x"})
+    assert p.read_text() == "---\nStatus: To Do\nNext: x\nPriority: 2\n---\nb\n"
+
+
+def test_an_indented_key_inside_a_block_value_is_not_matched(tmp_path):
+    p = tmp_path / "n.md"
+    text = "---\nNotes: |\n  State: unsure\nState: Parked\n---\nbody\n"
+    p.write_text(text)
+    set_fields(p, {"State": "Moving"})
+    assert p.read_text() == "---\nNotes: |\n  State: unsure\nState: Moving\n---\nbody\n"

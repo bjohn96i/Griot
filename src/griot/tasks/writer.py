@@ -26,7 +26,7 @@ def set_fields(path: Path, fields: dict[str, str]) -> None:
     for field, value in fields.items():
         prefix = f"{field}:"
         for i in range(1, close):
-            if lines[i].split("#", 1)[0].strip().startswith(prefix) or lines[i].startswith(prefix):
+            if lines[i].startswith(prefix):    # top-level keys only: an indented one is inside a value
                 # Preserve the original line terminator (\r\n, \n, or none)
                 if lines[i].endswith("\r\n"):
                     terminator = "\r\n"
@@ -34,6 +34,14 @@ def set_fields(path: Path, fields: dict[str, str]) -> None:
                     terminator = "\n"
                 else:
                     terminator = ""
+                # The old value may span lines (block scalar, or a list under an empty key):
+                # drop those too, or they are left dangling under the new value.
+                empty = not lines[i][len(prefix):].strip()
+                j = i + 1
+                while j < close and (lines[j][:1] in (" ", "\t") or (empty and lines[j].startswith("- "))):
+                    j += 1
+                del lines[i + 1:j]
+                close -= j - i - 1
                 lines[i] = f"{field}: {value}{terminator}"
                 break
         else:
