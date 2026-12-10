@@ -17,7 +17,7 @@ from griot.tasks.model import TaskNote
 from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
-from griot.threads import opens, park
+from griot.threads import opens, park, selection
 from griot.threads.model import Call, Thread, build, resolve as resolve_map, steps_done_since
 from griot.threads.resume import last_trail, trail_prompt
 
@@ -73,6 +73,7 @@ class TasksApp(App):
         tmux_runner: Callable[[list[str]], None] | None = None,
         opener: Callable[[str], None] | None = None,
         opens_store: Path = opens.DEFAULT_STORE,
+        selection_store: Path = selection.DEFAULT,
     ) -> None:
         # The palette must be live BEFORE App.__init__: that is where Textual
         # reads CSS_PATH and freezes $bg/$panel/$border through
@@ -88,6 +89,8 @@ class TasksApp(App):
         self.notes: list[TaskNote] = []
         self.map_cfg = resolve_map(cfg.map, cfg.projects_dir, cfg.vault_path, cfg.tasks_dir)
         self.opens_store = opens_store
+        self.selection_store = selection_store
+        self._shared: Path | None = None   # last selection written or adopted, so the panes don't ping-pong
         self._view_changed = False
         self._day = date.today()   # a new day can wake parked threads even if no file changed
         # filter_idx -1 is the needs view; it only exists when the map is enabled
@@ -121,6 +124,33 @@ class TasksApp(App):
         self._list.focus()
         self._rescan(audible=True)   # startup reads every note
         self.set_interval(5.0, self._poll)
+        if self.map_cfg["enabled"]:
+            self.set_interval(1.0, self._sync_selection)
+
+    # --- selection shared with the map pane ---
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        oid = event.option.id
+        if not self.map_cfg["enabled"] or not oid or oid.startswith((_HDR_PREFIX, _CALL_PREFIX)):
+            return
+        path = Path(oid)
+        if path != self._shared:
+            self._shared = path
+            try:
+                selection.write(path, self.selection_store)
+            except OSError:
+                pass
+
+    def _sync_selection(self) -> None:
+        chosen = selection.read(self.selection_store)
+        if chosen is None or chosen == self._shared:
+            return
+        try:
+            idx = self._list.get_option_index(str(chosen))
+        except Exception:
+            return                      # not in this view, or no such thread
+        self._shared = chosen
+        self._list.highlighted = idx
 
     # --- data ---
 

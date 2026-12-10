@@ -1224,3 +1224,64 @@ async def test_due_thread_wakes_when_the_day_rolls_over_with_no_vault_change(tmp
         app._day = date.today() - timedelta(days=1)          # the pane has been open overnight
         app._poll()
         assert "State: Moving" in f.read_text()
+
+
+# --- thread map: shared selection ---------------------------------------------
+
+def _sel_app(tmp_path, enabled=True):
+    from griot.threads import selection  # noqa: F401
+    return TasksApp(config=_map_cfg(tmp_path, enabled), tmux_runner=lambda c: None,
+                    opens_store=tmp_path / "opens.json", selection_store=tmp_path / "sel")
+
+
+async def test_cursor_on_a_thread_writes_the_selection(tmp_path):
+    from griot.threads import selection
+    d = (tmp_path / "Tasks").resolve()
+    (tmp_path / "Tasks").mkdir(exist_ok=True)
+    _thread_note(d, "Alpha.md", priority=1)
+    _thread_note(d, "Bravo.md", "Owed To: Aric", priority=2)
+    async with _sel_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        lst = pilot.app.query_one("#task-list")
+        idx = next(i for i in range(lst.option_count) if lst.get_option_at_index(i).id == str(d / "Bravo.md"))
+        lst.highlighted = idx
+        await pilot.pause()
+        assert selection.read(tmp_path / "sel") == d / "Bravo.md"
+
+
+async def test_selection_changed_elsewhere_moves_the_highlight(tmp_path):
+    from griot.threads import selection
+    d = (tmp_path / "Tasks").resolve()
+    (tmp_path / "Tasks").mkdir(exist_ok=True)
+    _thread_note(d, "Alpha.md", priority=1)
+    _thread_note(d, "Bravo.md", "Owed To: Aric", priority=2)
+    async with _sel_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        lst = pilot.app.query_one("#task-list")
+        assert lst.get_option_at_index(lst.highlighted).id != str(d / "Alpha.md")
+        selection.write(d / "Alpha.md", tmp_path / "sel")
+        pilot.app._sync_selection()
+        assert lst.get_option_at_index(lst.highlighted).id == str(d / "Alpha.md")
+
+
+async def test_unknown_selection_is_ignored(tmp_path):
+    from griot.threads import selection
+    d = (tmp_path / "Tasks").resolve()
+    (tmp_path / "Tasks").mkdir(exist_ok=True)
+    _thread_note(d, "Alpha.md", priority=1)
+    async with _sel_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        before = pilot.app.query_one("#task-list").highlighted
+        selection.write(d / "gone.md", tmp_path / "sel")
+        pilot.app._sync_selection()
+        assert pilot.app.query_one("#task-list").highlighted == before
+
+
+async def test_map_disabled_writes_no_selection(tmp_path):
+    d = (tmp_path / "Tasks").resolve()
+    (tmp_path / "Tasks").mkdir(exist_ok=True)
+    _thread_note(d, "Alpha.md", priority=1)
+    async with _sel_app(tmp_path, enabled=False).run_test() as pilot:
+        await pilot.press("j")
+        await pilot.pause()
+    assert not (tmp_path / "sel").exists()
