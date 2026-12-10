@@ -89,6 +89,7 @@ class TasksApp(App):
         self.map_cfg = resolve_map(cfg.map, cfg.projects_dir, cfg.vault_path, cfg.tasks_dir)
         self.opens_store = opens_store
         self._view_changed = False
+        self._day = date.today()   # a new day can wake parked threads even if no file changed
         # filter_idx -1 is the needs view; it only exists when the map is enabled
         self.filter_idx = -1 if self.map_cfg["enabled"] else 0
         self._sig: tuple = ()
@@ -125,7 +126,7 @@ class TasksApp(App):
 
     def _poll(self) -> None:
         sig = dir_signature(self.config.tasks_path)
-        if sig != self._sig:
+        if sig != self._sig or date.today() != self._day:
             self._rescan()
 
     @staticmethod
@@ -184,6 +185,7 @@ class TasksApp(App):
         if audible:
             sound.disk_read()
         today = date.today()
+        self._day = today
         current = self._current()
         selected_path = self._highlighted_id() if current else None
         # a view change keeps the selected task if it is still there, else starts at the top

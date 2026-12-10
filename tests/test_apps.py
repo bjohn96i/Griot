@@ -1181,7 +1181,9 @@ async def test_due_parked_thread_wakes_on_mount_and_shows_as_changed(tmp_path):
         text = (d / "Sleeper.md").read_text()
         assert "State: Moving" in text and "Changed:" in text
         prompts = _option_prompts(pilot.app)
-        assert any("Sleeper" in p for p in prompts)
+        row = next(i for i, p in enumerate(prompts) if "Sleeper" in p)
+        head = next(i for i, p in enumerate(prompts) if "Since yesterday" in p and "──" in p)
+        assert head < row
 
 
 async def test_nothing_is_written_when_map_disabled(tmp_path):
@@ -1203,3 +1205,22 @@ async def test_f_keeps_the_selected_task_when_it_is_in_the_next_view(tmp_path):
         assert app._current().title == "C"
         await pilot.press("f")          # Open -> In Progress: C is in both
         assert app._current().title == "C"
+
+
+async def test_due_thread_wakes_when_the_day_rolls_over_with_no_vault_change(tmp_path):
+    import os
+    from datetime import timedelta
+
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Sleeper.md", "State: Parked", f"Back When: {date.today()}")
+    _, app = _runner_app(tmp_path)
+    async with app.run_test():
+        f = d / "Sleeper.md"
+        st = f.stat()
+        f.write_text(f.read_text().replace("State: Moving", "State: Parked"))
+        os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))     # same signature: nothing "changed"
+        app._poll()
+        assert "State: Parked" in f.read_text()              # same day: no rescan
+        app._day = date.today() - timedelta(days=1)          # the pane has been open overnight
+        app._poll()
+        assert "State: Moving" in f.read_text()

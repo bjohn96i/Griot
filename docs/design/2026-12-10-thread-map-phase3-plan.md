@@ -14,7 +14,9 @@
 4. **Free-text values are written as quoted YAML strings** (`json.dumps`), so a colon or `#` in a custom trigger can't break the note's frontmatter.
 5. **`after <next calendar event>` uses `icalBuddy`** and is simply omitted when it is missing, errors, or finds nothing. I cannot test it against real output here: `icalBuddy` reports "No calendars" on this machine. The parser is tolerant and unit-tested on sample strings only.
 6. **Non-date triggers are flagged by `/griot:brief`** — that is a MindVault (Phase 0) change; added to the parent plan's Phase 0 list.
-7. **Rewards** ("both play the reward") are Phase 6.
+7. **Wake also runs when the date changes** (`_poll` rescans on a new day), so a pane left open overnight still returns due threads.
+8. **Writer** replaces a key's whole multi-line value and matches only top-level keys (found in review).
+9. **Rewards** ("both play the reward") are Phase 6.
 
 ## Review Focus
 

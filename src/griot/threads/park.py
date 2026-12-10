@@ -15,7 +15,9 @@ from griot.threads.model import build, derive_state
 _EVENT = re.compile(r"^(\d{4}-\d{2}-\d{2})(?: at (\d{2}:\d{2}))?.*? ~ (\S.*)$")
 # shortcut: format guessed from icalBuddy's docs, unverified against real output; if the
 # calendar chip never appears, run this command by hand and fix _EVENT to match.
-_ICAL = ["icalBuddy", "-n", "-nc", "-b", "", "-iep", "title,datetime", "-po", "datetime,title",
+# -nrd: without it icalBuddy may print "today"/"tomorrow" instead of the date, which would
+# fail _EVENT and silently pick a later event.
+_ICAL = ["icalBuddy", "-n", "-nc", "-nrd", "-b", "", "-iep", "title,datetime", "-po", "datetime,title",
          "-ps", "| ~ |", "-df", "%Y-%m-%d", "-tf", "%H:%M", "eventsToday+7"]
 
 
