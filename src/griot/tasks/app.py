@@ -1,7 +1,8 @@
 """griot-tasks: the left pane. Vault tasks as status-grouped two-line cards."""
 import shlex
 import subprocess
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 from typing import Callable
 
 from rich.text import Text
@@ -13,8 +14,11 @@ from griot import sound, theme
 from griot.config import Config, load_config
 from griot.tasks.heat import heat, heat_bar, is_do_or_die, mismatch
 from griot.tasks.model import TaskNote
+from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
+from griot.threads import opens
+from griot.threads.model import Thread, build, resolve as resolve_map
 
 # Task-list filters: (label, predicate). "Open" is the default working set —
 # everything except completed/cancelled work, so Done tasks don't bury the
@@ -65,6 +69,7 @@ class TasksApp(App):
         config: Config | None = None,
         tmux_runner: Callable[[list[str]], None] | None = None,
         opener: Callable[[str], None] | None = None,
+        opens_store: Path = opens.DEFAULT_STORE,
     ) -> None:
         # The palette must be live BEFORE App.__init__: that is where Textual
         # reads CSS_PATH and freezes $bg/$panel/$border through
@@ -78,7 +83,10 @@ class TasksApp(App):
         self.tmux = tmux_runner or _default_tmux_runner
         self.opener = opener or _default_opener
         self.notes: list[TaskNote] = []
-        self.filter_idx = 0
+        self.map_cfg = resolve_map(cfg.map, cfg.projects_dir, cfg.vault_path, cfg.tasks_dir)
+        self.opens_store = opens_store
+        # filter_idx -1 is the needs view; it only exists when the map is enabled
+        self.filter_idx = -1 if self.map_cfg["enabled"] else 0
         self._sig: tuple = ()
 
     def get_css_variables(self) -> dict[str, str]:
@@ -176,29 +184,35 @@ class TasksApp(App):
         selected_path = str(current.path) if current else None
         self._sig = dir_signature(self.config.tasks_path)
         all_notes = scan(self.config.tasks_path, today)
-        filter_label, predicate = FILTERS[self.filter_idx]
-        self.notes = [n for n in all_notes if predicate(n)]
-
-        groups: dict[str, list[TaskNote]] = {}
-        for n in self.notes:
-            groups.setdefault(n.status, []).append(n)
-        ordered = ([s for s in _STATUS_ORDER if s in groups]
-                   + sorted(s for s in groups if s not in _STATUS_ORDER))
-        show_headers = len(groups) > 1
-
         lst = self._list
         lst.clear_options()
-        for status in ordered:
-            if show_headers:
-                lst.add_option(Option(self._header_line(status),
-                                      id=f"{_HDR_PREFIX}{status}", disabled=True))
-            for n in groups[status]:
-                lst.add_option(Option(self._card(n, today), id=str(n.path)))
+        if self.filter_idx == -1:
+            self.notes, options = self._needs_view(all_notes, today)
+            for opt in options:
+                lst.add_option(opt)
+            filter_label = "Needs"
+        else:
+            filter_label, predicate = FILTERS[self.filter_idx]
+            self.notes = [n for n in all_notes if predicate(n)]
+
+            groups: dict[str, list[TaskNote]] = {}
+            for n in self.notes:
+                groups.setdefault(n.status, []).append(n)
+            ordered = ([s for s in _STATUS_ORDER if s in groups]
+                       + sorted(s for s in groups if s not in _STATUS_ORDER))
+            show_headers = len(groups) > 1
+            for status in ordered:
+                if show_headers:
+                    lst.add_option(Option(self._header_line(status),
+                                          id=f"{_HDR_PREFIX}{status}", disabled=True))
+                for n in groups[status]:
+                    lst.add_option(Option(self._card(n, today), id=str(n.path)))
 
         dod = sum(1 for n in self.notes if is_do_or_die(n, today))
         header = Text.assemble(
-            (" ◆ TASKS ", f"bold {theme.ACCENT}"),
-            (f"{filter_label} ", theme.ACCENT_BRIGHT),
+            (" ◆ ", f"bold {theme.ACCENT}"),
+            (("NEEDS" if self.filter_idx == -1 else "TASKS") + " ", f"bold {theme.ACCENT}"),
+            (f"{filter_label} " if self.filter_idx != -1 else "", theme.ACCENT_BRIGHT),
             (f"{len(self.notes)}", theme.MUTED),
         )
         if dod:
@@ -212,6 +226,44 @@ class TasksApp(App):
         )
 
         self._restore_highlight(selected_path)
+
+    def thread_for(self, note: TaskNote) -> Thread:
+        return build(note, projects_path=self.map_cfg["projects_path"],
+                     tasks_path=self.config.tasks_path)
+
+    def _thread_card(self, t: Thread, today: date, circling: bool) -> Text:
+        card = self._card(t.note, today)
+        if circling:
+            card.append("  ↻", style=theme.MUTED)
+        if t.next:
+            card.append(f"\n   {t.next}", style=theme.TEXT)
+            if t.next_minutes:
+                card.append(f" · {t.next_minutes} min", style=theme.MUTED)
+        return card
+
+    def _needs_view(self, all_notes: list[TaskNote], today: date) -> tuple[list[TaskNote], list[Option]]:
+        threads = [self.thread_for(n) for n in all_notes if not n.parse_error]
+        needs: Needs = build_needs(threads, today, datetime.now(), self.opens_store)
+        sections = [
+            ("Two bites", [t for t in (needs.urgent, needs.interesting) if t]),
+            ("You owe", list(needs.owed)),
+            ("Since yesterday", list(needs.changed)),
+        ]
+        shown: list[TaskNote] = []
+        options: list[Option] = []
+        for label, ts in sections:
+            if not ts:
+                continue
+            options.append(Option(self._header_line(label), id=f"{_HDR_PREFIX}{label}", disabled=True))
+            for t in ts:
+                shown.append(t.note)
+                options.append(Option(self._thread_card(t, today, t.note.path in needs.circling),
+                                      id=str(t.note.path)))
+        meter = Text.assemble(self._header_line("Today"), "  ",
+                              ("▮" * min(needs.today_steps, 10), theme.ACCENT_BRIGHT),
+                              (f" {needs.today_steps}", theme.MUTED))
+        options.append(Option(meter, id=f"{_HDR_PREFIX}Today", disabled=True))
+        return shown, options
 
     def _restore_highlight(self, path: str | None) -> None:
         lst = self._list
@@ -259,6 +311,12 @@ class TasksApp(App):
             from griot.tasks.detail import TaskDetailScreen
 
             sound.disk_read()   # detail.note_body() read_text()s the note
+            if self.map_cfg["enabled"]:
+                try:
+                    opens.record(note.path, datetime.now(), self.opens_store)
+                except OSError:
+                    pass   # a read-only cache dir must not stop you opening a task
+                self._rescan()
             self.push_screen(TaskDetailScreen(note))
 
     # --- note operations (shared by list actions and the detail overlay) ---
@@ -337,7 +395,10 @@ class TasksApp(App):
             self.cycle_note_priority(note)
 
     def action_filter(self) -> None:
-        self.filter_idx = (self.filter_idx + 1) % len(FILTERS)
+        idx = self.filter_idx + 1
+        if idx >= len(FILTERS):
+            idx = -1 if self.map_cfg["enabled"] else 0
+        self.filter_idx = idx
         self._rescan()
 
     def action_rescan(self) -> None:

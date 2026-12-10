@@ -862,3 +862,95 @@ class _SilentPlayer:
 
     def kill(self, handle):
         pass
+
+
+# --- thread map: needs view (behind [map].enabled) ---------------------------
+
+def _map_cfg(tmp_path, enabled=True) -> Config:
+    from dataclasses import replace
+    return replace(_cfg(tmp_path), map={"enabled": enabled})
+
+
+def _thread_note(dirp, name, *fm, status="In Progress", priority=3):
+    dirp.mkdir(exist_ok=True)
+    lines = [f"Status: {status}", f"Priority: {priority}", *fm]
+    (dirp / name).write_text("---\n" + "\n".join(lines) + "\n---\nbody\n")
+
+
+def _needs_vault(tmp_path):
+    d = tmp_path / "Tasks"
+    _thread_note(d, "OwedA.md", "Owed To: Corey", "Due: 2026-12-12", "Next: ship it", "Next Minutes: 20")
+    _thread_note(d, "OwedB.md", "Owed To: Aric", "Due: 2026-12-15")
+    _thread_note(d, "Changed.md", "Changed: 2000-01-01 08:00", priority=4)
+    _thread_note(d, "Plain.md", priority=5,
+                 *[f"Steps:\n  - {{name: a, done: true, done_at: {date.today()} 09:00}}"])
+
+
+def _app(tmp_path, enabled=True, store=None):
+    return TasksApp(config=_map_cfg(tmp_path, enabled), tmux_runner=lambda c: None,
+                    opens_store=store or tmp_path / "opens.json")
+
+
+async def test_needs_view_sections_in_order(tmp_path):
+    _needs_vault(tmp_path)
+    async with _app(tmp_path).run_test() as pilot:
+        assert "NEEDS" in str(pilot.app.query_one("#tasks-header").content)
+        prompts = _option_prompts(pilot.app)
+        heads = [next(i for i, p in enumerate(prompts) if h in p and "──" in p)
+                 for h in ("Two bites", "You owe", "Since yesterday", "Today")]
+        assert heads == sorted(heads)
+        assert any("▮" in p and "1" in p for p in prompts)          # today meter
+        owedA = next(p for p in prompts if "OwedA" in p)
+        assert "ship it" in owedA and "20 min" in owedA
+
+
+async def test_needs_view_shows_each_thread_once(tmp_path):
+    _needs_vault(tmp_path)
+    async with _app(tmp_path).run_test() as pilot:
+        prompts = _option_prompts(pilot.app)
+        for name in ("OwedA", "OwedB", "Changed", "Plain"):
+            assert sum(name in p for p in prompts) <= 1
+
+
+async def test_f_cycles_needs_then_filters_and_wraps(tmp_path):
+    _needs_vault(tmp_path)
+    async with _app(tmp_path).run_test() as pilot:
+        seen = []
+        for _ in range(7):
+            seen.append(str(pilot.app.query_one("#tasks-header").content))
+            await pilot.press("f")
+        assert "NEEDS" in seen[0] and "Open" in seen[1] and "All" in seen[5] and "NEEDS" in seen[6]
+
+
+async def test_enter_records_open_and_still_opens_detail(tmp_path):
+    from griot.tasks.detail import TaskDetailScreen
+    from griot.threads import opens
+
+    _needs_vault(tmp_path)
+    store = tmp_path / "opens.json"
+    async with _app(tmp_path, store=store).run_test() as pilot:
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, TaskDetailScreen)
+        assert opens.seen(pilot.app.screen.note.path, store) is not None
+
+
+async def test_unwritable_opens_store_does_not_crash(tmp_path):
+    from griot.tasks.detail import TaskDetailScreen
+
+    _needs_vault(tmp_path)
+    (tmp_path / "file").write_text("x")
+    async with _app(tmp_path, store=tmp_path / "file" / "opens.json").run_test() as pilot:
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, TaskDetailScreen)
+
+
+async def test_map_disabled_keeps_old_behaviour(tmp_path):
+    _needs_vault(tmp_path)
+    store = tmp_path / "opens.json"
+    async with _app(tmp_path, enabled=False, store=store).run_test() as pilot:
+        assert "Open" in str(pilot.app.query_one("#tasks-header").content)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert not store.exists()
