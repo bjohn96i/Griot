@@ -16,6 +16,7 @@ dependencies = [
 griot-tasks = "griot.tasks.app:main"
 griot-status = "griot.status.app:main"
 griot-theme = "griot.theme:main"
+griot-map = "griot.threads.map_app:main"
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
