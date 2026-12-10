@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Claude Code statusLine command: "Now: <thread> · step n/m · k min left".
+# Claude pipes session JSON on stdin; we don't need it.
+cat >/dev/null
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec "$HERE/bin/griot-focus" status-line

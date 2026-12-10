@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# griot-focus status-line | stop — the thread you're focused on.
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PY="$HERE/.venv/bin/python"
+if [[ -x "$PY" ]]; then exec "$PY" -m griot.threads.focus "$@"; fi
+exec uv run --project "$HERE" python -m griot.threads.focus "$@"
