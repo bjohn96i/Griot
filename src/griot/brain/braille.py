@@ -44,7 +44,13 @@ class Canvas:
         if level > self._level[row][col]:
             self._level[row][col] = level
 
-    def render(self, colours: list[str]) -> Text:
+    def empty(self, row: int, col: int) -> bool:
+        return 0 <= row < self.rows and 0 <= col < self.cols and not self._bits[row][col]
+
+    def render(self, colours: list[str],
+               overlay: dict[tuple[int, int], tuple[str, int]] | None = None) -> Text:
+        """`overlay` maps (row, col) to (character, level) for text drawn on
+        cells that have no dots; a dotted cell always keeps its dots."""
         out = Text()
         top = len(colours) - 1
         for row in range(self.rows):
@@ -53,7 +59,8 @@ class Canvas:
             for col in range(self.cols):
                 bits = self._bits[row][col]
                 if not bits:
-                    out.append(" ")
+                    char, lvl = (overlay or {}).get((row, col), (" ", 0))
+                    out.append(char, style=colours[min(lvl, top)] if lvl else None)
                     continue
                 level = min(self._level[row][col], top)
                 out.append(chr(BRAILLE_BASE + bits), style=colours[level])
