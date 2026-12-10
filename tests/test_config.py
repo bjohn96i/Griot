@@ -117,3 +117,17 @@ def test_brain_section_defaults_to_empty(tmp_path):
     p = tmp_path / "config.toml"
     p.write_text("")
     assert load_config(p).brain == {}
+
+
+def test_map_keys_default(tmp_path):
+    cfg = load_config(tmp_path / "nope.toml")
+    assert cfg.projects_dir == ""
+    assert cfg.map == {}
+
+
+def test_map_keys_read(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text('projects_dir = "Projects"\n[map]\npin = ["Lurk"]\n')
+    cfg = load_config(p)
+    assert cfg.projects_dir == "Projects"
+    assert cfg.map == {"pin": ["Lurk"]}

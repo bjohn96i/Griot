@@ -109,3 +109,14 @@ def test_jira_urls_normalization():
     assert jira_urls("n/a", base) == []
     assert jira_urls("", base) == []
     assert jira_urls(None, base) == []
+
+
+def test_meta_exposes_unknown_fields(tmp_path):
+    text = REAL_SHAPE.replace("Team: QA", "Team: QA\nNext: When standup ends, then seed keys")
+    t = parse_task(_write(tmp_path, "a.md", text))
+    assert t.meta["Next"] == "When standup ends, then seed keys"
+
+
+def test_meta_empty_on_parse_error(tmp_path):
+    t = parse_task(_write(tmp_path, "a.md", "no frontmatter here\n"))
+    assert t.parse_error and t.meta == {}

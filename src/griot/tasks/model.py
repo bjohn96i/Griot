@@ -1,6 +1,6 @@
 """Parse vault task notes: frontmatter -> TaskNote. Never raises."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
@@ -34,6 +34,8 @@ class TaskNote:
     progress_date: date | None
     jira: str | None = None
     parse_error: bool = False
+    # raw frontmatter; unhashable, so excluded from eq/hash (thread fields read it)
+    meta: dict = field(default_factory=dict, compare=False, hash=False)
 
 
 def split_frontmatter(text: str) -> tuple[list[str], list[str]] | None:
@@ -88,4 +90,5 @@ def parse_task(path: Path) -> TaskNote:
         priority=min(max(priority, 1), 5),
         progress_date=progress,
         jira=str(jira) if jira else None,
+        meta=meta,
     )

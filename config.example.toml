@@ -1,5 +1,7 @@
 vault_path = "~/Documents/ObsidianVault"
 tasks_dir = "Notes/Tasks"
+# projects_dir = "Projects"   # vault-relative; where project notes (map rings) live.
+#                              # Default: "Ongoing Projects" next to tasks_dir.
 claude_default_dir = "~/code"   # cwd for new Claude tabs
 repos_dir = "~/code"            # granted to task-loaded Claude sessions (c) via --add-dir
 startup_prompt = "/griot:brief"                 # run in the first center tab on open (empty = none)
@@ -86,3 +88,8 @@ speed   = 1.0      # how FAST a spark crosses one connection
 # it reaches further across the vault than you want, lower `hops`; if it just
 # happens too quickly to watch, lower `speed`. A gentler starting point:
 # hops = 4, spread = 0.6, speed = 0.6
+
+# Thread map (opt-in; see docs/design/2026-12-10-thread-map-design.md)
+[map]
+# enabled = false
+# pin = ["Lurk"]          # project names forced onto a ring (max 4 rings)

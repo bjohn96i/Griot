@@ -18,6 +18,7 @@ DEFAULTS = {
     "left_percent": 20,
     "right_percent": 16,
     "theme_name": "vibranium-night",
+    "projects_dir": "",
 }
 
 
@@ -36,10 +37,12 @@ class Config:
     left_percent: int
     right_percent: int
     theme_name: str = "vibranium-night"
+    projects_dir: str = ""
     theme_colors: dict[str, str] = field(default_factory=dict)
     animation: dict[str, object] = field(default_factory=dict)
     sound: dict[str, object] = field(default_factory=dict)
     brain: dict[str, object] = field(default_factory=dict)
+    map: dict[str, object] = field(default_factory=dict)
 
     @property
     def tasks_path(self) -> Path:
@@ -62,6 +65,7 @@ def load_config(path: Path | None = None) -> Config:
     animation = dict(raw.get("animation", {}))
     sound = dict(raw.get("sound", {}))
     brain = dict(raw.get("brain", {}))
+    map_ = dict(raw.get("map", {}))
     merged = {**DEFAULTS, **{k: v for k, v in raw.items() if k in DEFAULTS}}
     return Config(
         vault_path=Path(str(merged["vault_path"])).expanduser(),
@@ -81,4 +85,6 @@ def load_config(path: Path | None = None) -> Config:
         animation=animation,
         sound=sound,
         brain=brain,
+        projects_dir=str(merged["projects_dir"]),
+        map=map_,
     )
