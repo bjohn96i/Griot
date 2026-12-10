@@ -1258,10 +1258,10 @@ async def test_selection_changed_elsewhere_moves_the_highlight(tmp_path):
     async with _sel_app(tmp_path).run_test() as pilot:
         await pilot.pause()
         lst = pilot.app.query_one("#task-list")
-        assert lst.get_option_at_index(lst.highlighted).id != str(d / "Alpha.md")
-        selection.write(d / "Alpha.md", tmp_path / "sel")
+        assert lst.get_option_at_index(lst.highlighted).id != str(d / "Bravo.md")
+        selection.write(d / "Bravo.md", tmp_path / "sel")
         pilot.app._sync_selection()
-        assert lst.get_option_at_index(lst.highlighted).id == str(d / "Alpha.md")
+        assert lst.get_option_at_index(lst.highlighted).id == str(d / "Bravo.md")
 
 
 async def test_unknown_selection_is_ignored(tmp_path):

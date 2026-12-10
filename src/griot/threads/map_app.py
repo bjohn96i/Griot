@@ -21,6 +21,7 @@ from griot.threads.resume import last_trail
 
 class MapApp(App):
     CSS_PATH = theme.TCSS_PATH
+    CSS = "#map { height: 1fr; } #map-card { height: auto; max-height: 14; }"
     BINDINGS = [("q", "quit", "Quit"), ("enter", "card", "Card"), ("escape", "hide_card", "Back")]
 
     def __init__(self, config: Config | None = None, store: Path = selection.DEFAULT,

@@ -40,6 +40,15 @@ async def test_enabled_map_draws_threads(tmp_path):
         assert "Alpha" in app.query_one("#map").render().plain
 
 
+async def test_map_fills_the_pane(tmp_path):
+    _note(tmp_path, "Alpha")
+    app = _app(tmp_path)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        size = app.query_one("#map").size
+        assert size.width == 60 and size.height >= 25
+
+
 async def test_click_on_a_point_writes_the_selection(tmp_path):
     a = _note(tmp_path, "Alpha")
     app = _app(tmp_path)
