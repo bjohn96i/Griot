@@ -23,6 +23,7 @@ class Needs:
 def build_needs(threads: list[Thread], today: date, now: datetime,
                 store: Path = opens.DEFAULT_STORE) -> Needs:
     """A thread appears in one section only: bites, then owed, then changed."""
+    store = opens.snapshot(store)
     scores = {t.note.path: opens.interest(t.note.path, now, store) for t in threads}
     circling = frozenset(
         t.note.path for t in threads

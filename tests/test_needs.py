@@ -80,3 +80,13 @@ def test_circling_and_interesting_use_recorded_opens(store):
     n = build_needs([T("top", priority=1), T("stuck"), T("fav")], TODAY, NOW, store)
     assert n.circling == {Path("stuck.md")}
     assert n.interesting.note.title == "fav"
+
+
+def test_opens_store_is_read_once_per_build(store, monkeypatch):
+    calls = []
+    real = opens._load
+    monkeypatch.setattr(opens, "_load", lambda s: calls.append(s) or real(s))
+    opens.record(Path("t0.md"), NOW, store)
+    calls.clear()
+    build_needs([T(f"t{i}") for i in range(10)], TODAY, NOW, store)
+    assert len(calls) == 1

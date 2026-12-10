@@ -21,8 +21,18 @@ def _load(store: Path) -> dict[str, list[datetime]]:
         return {}
 
 
-def _opens(path: Path, store: Path) -> list[datetime]:
-    return _load(store).get(str(path), [])
+# `store` below is a Path, or the dict from snapshot() so a caller asking about many
+# threads reads the file once instead of once per question.
+Store = Path | dict
+
+
+def snapshot(store: Path = DEFAULT_STORE) -> dict[str, list[datetime]]:
+    return _load(store)
+
+
+def _opens(path: Path, store: Store) -> list[datetime]:
+    data = store if isinstance(store, dict) else _load(store)
+    return data.get(str(path), [])
 
 
 def record(path: Path, now: datetime, store: Path = DEFAULT_STORE) -> None:
@@ -43,17 +53,17 @@ def record(path: Path, now: datetime, store: Path = DEFAULT_STORE) -> None:
         raise
 
 
-def seen(path: Path, store: Path = DEFAULT_STORE) -> datetime | None:
+def seen(path: Path, store: Store = DEFAULT_STORE) -> datetime | None:
     ts = _opens(path, store)
     return max(ts) if ts else None
 
 
-def opens_in(path: Path, days: int, now: datetime, store: Path = DEFAULT_STORE) -> int:
+def opens_in(path: Path, days: int, now: datetime, store: Store = DEFAULT_STORE) -> int:
     cutoff = now - timedelta(days=days)
     return sum(1 for t in _opens(path, store) if t >= cutoff)
 
 
-def interest(path: Path, now: datetime, store: Path = DEFAULT_STORE) -> float:
+def interest(path: Path, now: datetime, store: Store = DEFAULT_STORE) -> float:
     cutoff = now - timedelta(days=INTEREST_DAYS)
     return sum(
         0.5 ** (max((now - t).total_seconds(), 0) / 86400 / HALF_LIFE_DAYS)
@@ -62,5 +72,5 @@ def interest(path: Path, now: datetime, store: Path = DEFAULT_STORE) -> float:
 
 
 def is_circling(path: Path, steps_done_since: int, now: datetime,
-                store: Path = DEFAULT_STORE) -> bool:
+                store: Store = DEFAULT_STORE) -> bool:
     return steps_done_since == 0 and opens_in(path, CIRCLING_DAYS, now, store) >= CIRCLING_OPENS
