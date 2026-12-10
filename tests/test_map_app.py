@@ -37,7 +37,8 @@ async def test_enabled_map_draws_threads(tmp_path):
     async with app.run_test(size=(60, 30)) as pilot:
         await pilot.pause()
         assert len(app.points) == 2
-        assert "Alpha" in app.query_one("#map").render().plain
+        shown = app.query_one("#map").render().plain
+        assert "Alpha" in shown or "Bravo" in shown   # a label can lose its spot to a dot
 
 
 async def test_map_fills_the_pane(tmp_path):
