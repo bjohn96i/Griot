@@ -46,7 +46,7 @@ def read(now: datetime, store: Path = DEFAULT) -> Focus | None:
         raw = json.loads(store.read_text())
         minutes = raw.get("minutes")
         f = Focus(Path(raw["path"]), str(raw["title"]), datetime.fromisoformat(raw["started"]),
-                  minutes if isinstance(minutes, int) and not isinstance(minutes, bool) else None)
+                  minutes if isinstance(minutes, int) and not isinstance(minutes, bool) and minutes > 0 else None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     if now - f.started > STALE:

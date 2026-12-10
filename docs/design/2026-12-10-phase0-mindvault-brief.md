@@ -69,9 +69,12 @@ Create `.claude/commands/griot/wrap.md`. When run at the end of a task session i
    - trail: seeded partial keys · cold-started poller · asserted rehydration · cache_helper.py:212
    ```
 
+   When I gave an estimate for the step (`Next Minutes` at the start of the session), also write `- est: N min` as a line in the block (any position after the header). Griot's estimate padding reads it; without it the session simply doesn't count toward the ratio.
+
    Lowercase labels. Trail items are separated by ` · `, chronological, ending with the last file and line when there is one. The header is `### YYYY-MM-DD HH:MM · N min`.
 2. Refresh `Next` (and `Next Minutes` if I gave an estimate), `Steps` (mark finished ones `done: true` with `done_at`), and set `Changed` to now.
-3. Reply in chat with only the three lines `changed / need / next`.
+3. Run `griot-focus stop` (in the Griot repo's `bin/`) so the focus ends. Ignore it if the command isn't found.
+4. Reply in chat with only the three lines `changed / need / next`.
 
 ## 5. Update `/griot:brief` **[approve]**
 

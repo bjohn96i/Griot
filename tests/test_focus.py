@@ -102,3 +102,10 @@ def test_main_status_line_survives_a_deleted_thread(tmp_path, capsys):
     focus.start(tmp_path / "gone.md", "Gone", 30, NOW, s)
     focus.main(["status-line"], store=s, now=NOW + timedelta(minutes=5))
     assert capsys.readouterr().out == "Now: Gone · 25 min left\n"
+
+
+def test_zero_or_negative_minutes_read_as_no_target(tmp_path):
+    s = tmp_path / "f.json"
+    for bad in (0, -5):
+        focus.start(Path("/v/A.md"), "A", bad, NOW, s)
+        assert focus.read(NOW, s).minutes is None

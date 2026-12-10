@@ -1,5 +1,6 @@
 """griot-status: the right pane. Heartbeat animation, clock, weather, calendar, statuses, spend."""
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from rich.text import Text
@@ -14,7 +15,9 @@ from griot.config import Config, load_config
 from griot.status import sources
 from griot.status import animation as anim
 from griot.status.animation import Animation
+from griot.status.focus_panel import FocusPanel
 from griot.status.reactor_widget import Reactor
+from griot.threads import focus as thread_focus
 
 
 class PolledStatus(Static):
@@ -308,7 +311,8 @@ class StatusApp(App):
 
     def __init__(self, config: Config | None = None,
                  fetchers: dict[str, Callable] | None = None,
-                 notifier: Callable[[str, str], None] | None = None) -> None:
+                 notifier: Callable[[str, str], None] | None = None,
+                 focus_store: Path = thread_focus.DEFAULT) -> None:
         # The palette must be live BEFORE App.__init__: that is where Textual
         # reads CSS_PATH and freezes $bg/$panel/$border through
         # get_css_variables(). Activating afterwards leaves every CSS-driven
@@ -322,6 +326,8 @@ class StatusApp(App):
         self.brain_cfg = brain_settings.resolve(self.config.brain)
         brain_settings.write_params(self.brain_cfg)
         self.notifier = notifier or sources.notify
+        self.focus_store = focus_store
+        self.map_enabled = bool(self.config.map.get("enabled", False))
         f = fetchers or {}
         self.fetchers = {
             "weather": f.get("weather") or (
@@ -353,6 +359,8 @@ class StatusApp(App):
         yield Static(" GRIOT", id="griot-title", classes="panel-title")
         yield Animation(self.animation_cfg, id="beads")
         yield ClockLine(id="clock")
+        if self.map_enabled:
+            yield FocusPanel(self.focus_store, self.config.tasks_path, id="focus")
         with VerticalScroll(id="status-scroll"):
             yield PolledStatus("☀", self.fetchers["weather"], 900.0, id="weather")
             yield CalendarPanel(self.fetchers["calendar"], id="calendar", classes="panel")
