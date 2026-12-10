@@ -120,3 +120,8 @@ def test_meta_exposes_unknown_fields(tmp_path):
 def test_meta_empty_on_parse_error(tmp_path):
     t = parse_task(_write(tmp_path, "a.md", "no frontmatter here\n"))
     assert t.parse_error and t.meta == {}
+
+
+def test_impossible_date_is_a_parse_error_not_a_crash(tmp_path):
+    t = parse_task(_write(tmp_path, "a.md", REAL_SHAPE.replace("Team: QA", "Due: 2026-02-30")))
+    assert t.parse_error

@@ -73,7 +73,7 @@ def parse_task(path: Path) -> TaskNote:
         meta = yaml.safe_load("\n".join(fm_lines)) or {}
         if not isinstance(meta, dict):
             return error
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError):  # ValueError: impossible date like 2026-02-30
         return error
     try:
         priority = int(meta.get("Priority", 3))
