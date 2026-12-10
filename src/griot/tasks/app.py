@@ -183,6 +183,7 @@ class TasksApp(App):
         today = date.today()
         current = self._current()
         selected_path = str(current.path) if current else None
+        old_idx = getattr(self, "_list").highlighted
         self._sig = dir_signature(self.config.tasks_path)
         all_notes = scan(self.config.tasks_path, today)
         lst = self._list
@@ -226,7 +227,7 @@ class TasksApp(App):
                  style=theme.MUTED)
         )
 
-        self._restore_highlight(selected_path)
+        self._restore_highlight(selected_path, old_idx)
 
     def thread_for(self, note: TaskNote) -> Thread:
         return build(note, projects_path=self.map_cfg["projects_path"],
@@ -266,19 +267,18 @@ class TasksApp(App):
         options.append(Option(meter, id=f"{_HDR_PREFIX}Today", disabled=True))
         return shown, options
 
-    def _restore_highlight(self, path: str | None) -> None:
+    def _restore_highlight(self, path: str | None, old_idx: int | None = None) -> None:
         lst = self._list
-        if path is not None:
-            for i in range(lst.option_count):
-                if lst.get_option_at_index(i).id == path:
-                    lst.highlighted = i
-                    return
-        # default: first selectable (non-header) option
-        for i in range(lst.option_count):
-            oid = lst.get_option_at_index(i).id
-            if oid and not oid.startswith(_HDR_PREFIX):
-                lst.highlighted = i
-                return
+        ids = [lst.get_option_at_index(i).id for i in range(lst.option_count)]
+        if path is not None and path in ids:
+            lst.highlighted = ids.index(path)
+            return
+        selectable = [i for i, oid in enumerate(ids) if oid and not oid.startswith(_HDR_PREFIX)]
+        if not selectable:
+            return
+        # the row went away: land on the nearest selectable row to where it was
+        want = 0 if old_idx is None else old_idx
+        lst.highlighted = min(selectable, key=lambda i: (abs(i - want), i))
 
     def _note_for_id(self, oid: str | None) -> TaskNote | None:
         if not oid or oid.startswith(_HDR_PREFIX):
@@ -416,6 +416,7 @@ class TasksApp(App):
         if idx >= len(FILTERS):
             idx = -1 if self.map_cfg["enabled"] else 0
         self.filter_idx = idx
+        self._list.highlighted = None   # new view: start at the top, not near the old row
         self._rescan()
 
     def action_rescan(self) -> None:

@@ -1069,3 +1069,25 @@ async def test_s_does_nothing_when_not_circling(tmp_path):
         await pilot.pause()
         await pilot.press("s")
     assert calls == []
+
+
+async def test_cursor_stays_near_when_opened_row_leaves_the_list(tmp_path):
+    from datetime import timedelta
+    from griot.threads import opens
+
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Top.md", priority=1)
+    _thread_note(d, "Fav.md", priority=5)           # higher interest score: takes the 2nd bite
+    _thread_note(d, "ChangedB.md", "Changed: 2000-01-02 08:00", priority=4)
+    _thread_note(d, "ChangedA.md", "Changed: 2000-01-01 08:00", priority=4)
+    store = tmp_path / "opens.json"
+    for days in (0, 1, 2):
+        opens.record(d / "Fav.md", datetime.now() - timedelta(days=days), store)
+    async with _app(tmp_path, store=store).run_test() as pilot:
+        await pilot.press("j", "j")
+        assert pilot.app._current().title == "ChangedB"
+        await pilot.press("enter")      # opening marks it seen, so it leaves "Since yesterday"
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert pilot.app._current().title == "ChangedA"
