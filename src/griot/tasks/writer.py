@@ -9,6 +9,11 @@ from griot.tasks.model import split_frontmatter
 
 
 def set_field(path: Path, field: str, value: str) -> None:
+    set_fields(path, {field: value})
+
+
+def set_fields(path: Path, fields: dict[str, str]) -> None:
+    """Set several frontmatter fields in ONE atomic write; nothing else changes."""
     # Read with newline="" to preserve CRLF
     with open(path, newline="") as f:
         text = f.read()
@@ -17,20 +22,23 @@ def set_field(path: Path, field: str, value: str) -> None:
         raise ValueError(f"{path} has no frontmatter")
     lines = text.splitlines(keepends=True)
     close = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
-    prefix = f"{field}:"
-    for i in range(1, close):
-        if lines[i].split("#", 1)[0].strip().startswith(prefix) or lines[i].startswith(prefix):
-            # Preserve the original line terminator (\r\n, \n, or none)
-            if lines[i].endswith("\r\n"):
-                terminator = "\r\n"
-            elif lines[i].endswith("\n"):
-                terminator = "\n"
-            else:
-                terminator = ""
-            lines[i] = f"{field}: {value}{terminator}"
-            break
-    else:
-        lines.insert(close, f"{field}: {value}\n")
+    eol = "\r\n" if lines[0].endswith("\r\n") else "\n"   # new lines match the file
+    for field, value in fields.items():
+        prefix = f"{field}:"
+        for i in range(1, close):
+            if lines[i].split("#", 1)[0].strip().startswith(prefix) or lines[i].startswith(prefix):
+                # Preserve the original line terminator (\r\n, \n, or none)
+                if lines[i].endswith("\r\n"):
+                    terminator = "\r\n"
+                elif lines[i].endswith("\n"):
+                    terminator = "\n"
+                else:
+                    terminator = ""
+                lines[i] = f"{field}: {value}{terminator}"
+                break
+        else:
+            lines.insert(close, f"{field}: {value}{eol}")
+            close += 1
     _atomic_write(path, "".join(lines))
 
 

@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from griot.tasks.writer import cycle_priority, set_field, touch
+from griot.tasks.writer import cycle_priority, set_field, set_fields, touch
 
 DOC = """---
 Status: In Progress
@@ -100,3 +100,43 @@ def test_file_mode_preserved(tmp_path):
     set_field(p, "Status", "Done")
     new_mode = stat.S_IMODE(os.stat(p).st_mode)
     assert new_mode == original_mode == 0o644
+
+
+def test_set_fields_updates_and_adds_in_one_write(tmp_path, monkeypatch):
+    p = tmp_path / "n.md"
+    p.write_text(DOC)
+    writes = []
+    import griot.tasks.writer as w
+    real = w._atomic_write
+    monkeypatch.setattr(w, "_atomic_write", lambda path, c: (writes.append(1), real(path, c)))
+    set_fields(p, {"Status": "Paused", "State": "Parked"})
+    assert len(writes) == 1
+    out = p.read_text()
+    assert "Status: Paused\n" in out and "State: Parked\n---" in out
+    assert out.replace("Status: Paused\n", "Status: In Progress\n").replace("State: Parked\n", "") == DOC
+
+
+def test_set_fields_preserves_crlf(tmp_path):
+    p = tmp_path / "n.md"
+    p.write_bytes(DOC.replace("\n", "\r\n").encode())
+    set_fields(p, {"Status": "Done", "State": "Done"})
+    raw = p.read_bytes()
+    assert b"Status: Done\r\n" in raw and b"State: Done\n" not in raw
+
+
+def test_set_fields_without_frontmatter_raises_and_writes_nothing(tmp_path):
+    p = tmp_path / "n.md"
+    p.write_text("no frontmatter\n")
+    with pytest.raises(ValueError):
+        set_fields(p, {"State": "Parked"})
+    assert p.read_text() == "no frontmatter\n"
+
+
+def test_set_fields_failed_write_leaves_original(tmp_path, monkeypatch):
+    p = tmp_path / "n.md"
+    p.write_text(DOC)
+    monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(OSError):
+        set_fields(p, {"State": "Parked"})
+    assert p.read_text() == DOC
+    assert [f.name for f in tmp_path.iterdir()] == ["n.md"]
