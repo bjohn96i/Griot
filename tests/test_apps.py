@@ -1127,3 +1127,68 @@ async def test_call_row_opens_its_threads_detail(tmp_path):
         assert isinstance(pilot.app.screen, TaskDetailScreen)
         assert pilot.app.screen.note.title == "Only"
         assert "Which store?" in str(pilot.app.screen.query_one("#detail-resume").content)
+
+
+# --- thread map: park (x) and automatic return -------------------------------
+
+def _runner_app(tmp_path, enabled=True):
+    calls: list = []
+    return calls, TasksApp(config=_map_cfg(tmp_path, enabled), tmux_runner=calls.append,
+                           opens_store=tmp_path / "opens.json")
+
+
+async def test_x_opens_the_park_popup_for_the_selected_thread(tmp_path):
+    _thread_note(tmp_path / "Tasks", "Alpha.md", priority=1)
+    calls, app = _runner_app(tmp_path)
+    async with app.run_test() as pilot:
+        await pilot.press("x")
+    assert calls[-1][:3] == ["tmux", "display-popup", "-E"]
+    assert "griot-park" in calls[-1][-1] and "Alpha.md" in calls[-1][-1]
+
+
+async def test_x_does_nothing_when_map_disabled(tmp_path):
+    _thread_note(tmp_path / "Tasks", "Alpha.md", priority=1)
+    calls, app = _runner_app(tmp_path, enabled=False)
+    async with app.run_test() as pilot:
+        await pilot.press("x")
+    assert calls == []
+
+
+async def test_p_still_cycles_priority_with_map_enabled(tmp_path):
+    _thread_note(tmp_path / "Tasks", "Alpha.md", priority=1)
+    _, app = _runner_app(tmp_path)
+    async with app.run_test() as pilot:
+        await pilot.press("p")
+    assert "Priority: 2" in (tmp_path / "Tasks" / "Alpha.md").read_text()
+
+
+async def test_x_in_detail_screen_opens_the_popup(tmp_path):
+    _thread_note(tmp_path / "Tasks", "Alpha.md", priority=1)
+    calls, app = _runner_app(tmp_path)
+    async with app.run_test() as pilot:
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("x")
+    assert "Alpha.md" in calls[-1][-1]
+
+
+async def test_due_parked_thread_wakes_on_mount_and_shows_as_changed(tmp_path):
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Sleeper.md", "State: Parked", f"Back When: {date.today()}", priority=4)
+    _thread_note(d, "Top.md", priority=1)
+    _, app = _runner_app(tmp_path)
+    async with app.run_test() as pilot:
+        text = (d / "Sleeper.md").read_text()
+        assert "State: Moving" in text and "Changed:" in text
+        prompts = _option_prompts(pilot.app)
+        assert any("Sleeper" in p for p in prompts)
+
+
+async def test_nothing_is_written_when_map_disabled(tmp_path):
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Sleeper.md", "State: Parked", f"Back When: {date.today()}")
+    before = (d / "Sleeper.md").read_text()
+    _, app = _runner_app(tmp_path, enabled=False)
+    async with app.run_test():
+        pass
+    assert (d / "Sleeper.md").read_text() == before

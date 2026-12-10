@@ -17,7 +17,7 @@ from griot.tasks.model import TaskNote
 from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
-from griot.threads import opens
+from griot.threads import opens, park
 from griot.threads.model import Call, Thread, build, resolve as resolve_map, steps_done_since
 from griot.threads.resume import last_trail, trail_prompt
 
@@ -61,6 +61,7 @@ class TasksApp(App):
         ("J", "open_jira", "Jira"),
         ("t", "touch", "Touch"),
         ("p", "priority", "Priority"),
+        ("x", "park", "Park"),
         ("f", "filter", "Filter"),
         ("r", "rescan", "Rescan"),
     ]
@@ -187,6 +188,10 @@ class TasksApp(App):
         old_idx = getattr(self, "_list").highlighted
         self._sig = dir_signature(self.config.tasks_path)
         all_notes = scan(self.config.tasks_path, today)
+        if self.map_cfg["enabled"] and park.wake(all_notes, today, datetime.now()):
+            sound.disk_write()   # woke parked threads: the drive works
+            self._sig = dir_signature(self.config.tasks_path)
+            all_notes = scan(self.config.tasks_path, today)
         lst = self._list
         lst.clear_options()
         if self.filter_idx == -1:
@@ -224,7 +229,8 @@ class TasksApp(App):
         vault_ok = self.config.tasks_path.is_dir()
         hint = "" if vault_ok else "vault not found — check iCloud sync"
         self._footer.update(
-            Text(hint or " ⏎ view · o tab · c claude · J jira · t touch · p pri · f filter",
+            Text(hint or (" ⏎ view · o tab · c claude · J jira · t touch · p pri · f filter"
+                          + (" · x park" if self.map_cfg["enabled"] else "")),
                  style=theme.MUTED)
         )
 
@@ -398,6 +404,15 @@ class TasksApp(App):
             claude_cmd,
         ])
 
+    def park_note(self, note: TaskNote) -> None:
+        """Popup to park or kill. tmux display-popup blocks until it closes; the 5s poll
+        then picks up the note change."""
+        if not self.map_cfg["enabled"] or note.parse_error:
+            return
+        script = theme.REPO_ROOT / "bin" / "griot-park"
+        self.tmux(["tmux", "display-popup", "-E", "-w", "60%", "-h", "50%",
+                   f"{shlex.quote(str(script))} {shlex.quote(str(note.path))}"])
+
     def touch_note(self, note: TaskNote) -> None:
         if not note.parse_error:
             touch(note.path, date.today())
@@ -437,6 +452,11 @@ class TasksApp(App):
         note = self._current()
         if note:
             self.touch_note(note)
+
+    def action_park(self) -> None:
+        note = self._current()
+        if note:
+            self.park_note(note)
 
     def action_priority(self) -> None:
         note = self._current()

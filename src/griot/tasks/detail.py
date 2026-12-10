@@ -74,6 +74,7 @@ class TaskDetailScreen(Screen):
         ("t", "touch", "Touch"),
         ("p", "priority", "Priority"),
         ("s", "split", "Split"),
+        ("x", "park", "Park"),
     ]
 
     def __init__(self, note: TaskNote) -> None:
@@ -126,6 +127,9 @@ class TaskDetailScreen(Screen):
         resume = self.query_one("#detail-resume", Static)
         resume.update(card or "")
         resume.display = card is not None
+
+    def action_park(self) -> None:
+        self.app.park_note(self.note)
 
     def action_split(self) -> None:
         if self.app.map_cfg["enabled"] and self.app.is_circling(self.note):
