@@ -1,7 +1,7 @@
 # Griot Thread Map — Design Spec
 
 **Date:** 2026-12-10
-**Status:** Direction approved by Johnathan (2026-12-10); spec awaiting review
+**Status:** Direction approved by Johnathan (2026-12-10); open questions resolved the same day
 **Project:** `~/Documents/Personal/Griot`
 **Mockups:** https://claude.ai/artifact/U3h4BqUZSwkbBmBenZaLGb (map, session flow, Abyssal theme)
 
@@ -56,16 +56,15 @@ New fields are optional; a note without them renders with sensible defaults.
 | Field | Type | Written by | Meaning |
 |---|---|---|---|
 | `State` | `Moving` \| `Waiting` \| `Parked` \| `Done` \| `Killed` | user (tap) or Griot | The map state. Derived from `Status` when absent (In Progress→Moving, To Do/Active→Moving, Backlog/Paused→Parked, Done/Cancelled→Done/Killed). |
-| `Area` | string | Griot, user | Which ring. Workspace-specific list in config. Defaults to the "Loose" ring. |
+| `Project` | `[[link]]` to a project note | Griot, user | Which ring. Rings follow projects (see Workspaces). No project → the outer "Loose" ring. |
 | `Waiting On` | string or `[[link]]` | Griot, user | A person or another thread. A link draws a dashed edge on the map. |
 | `Owed To` | string | Griot, user | Who is waiting on *you*. Non-empty puts the thread in YOU OWE. |
 | `Due` | date | Griot, user | Deadline for an owed item. |
 | `Next` | string | Griot | One step, ≤ 8 words, written as when/then where possible: `When standup ends, then seed partial keys`. |
 | `Next Minutes` | int | Griot | Estimate for `Next`, after padding (see Estimates). |
-| `Back When` | string | user (chip) | Required when parking. The re-entry trigger. |
+| `Back When` | string or date | user (chip) | Required when parking. The re-entry trigger. A date (or a chip that resolves to one) returns the thread to Moving automatically on that day. |
 | `Steps` | list of `{name, done}` | Griot | The step map. 3–8 items. |
 | `Changed` | datetime | Griot | Last time Griot touched this thread for the user's attention. Drives the amber ring until seen. |
-| `Seen` | datetime | Griot UI | Last time the user opened this thread. `Changed > Seen` → amber ring. |
 
 The session card (`changed / need / next`) is appended to the note body under a
 `## Sessions` heading, newest first, one block per session:
@@ -81,6 +80,21 @@ The session card (`changed / need / next`) is appended to the note body under a
 
 The `trail` line is the raw material for the resume card.
 
+### Local open log (not in the vault)
+
+Opening a thread is tracked on the machine, in `~/.cache/griot/opens.json`, not in
+frontmatter. Writing to notes on every open would flood obsidian-git's daily
+commits, and workspaces are per machine anyway.
+
+- `seen[path]` — last open. `Changed > seen` → amber ring.
+- `opens[path]` — open timestamps, last 30 days.
+- **Interest score** = opens in the last 14 days, halved every 4 days (the same
+  half-life as heat). The interesting bite is the open, Moving thread with the
+  highest interest score that isn't the urgent bite.
+- **Circling** — 4+ opens in 7 days with no step done. These are probably stuck,
+  not interesting: Griot shows them as "you keep coming back to this", offers to
+  split the next step smaller, and excludes them from the interesting bite.
+
 ## Screens
 
 Terminal layout keeps griot's three panes.
@@ -88,7 +102,7 @@ Terminal layout keeps griot's three panes.
 ### Map tab (first center tab)
 
 - The reactor engine (`brain/braille.py`, `brain/reactor.py`) re-pointed at threads:
-  rings = `Area`s for the active workspace, points = open threads.
+  rings = active projects for the workspace, points = open threads.
 - Point styles: Moving = bright filled + spoke to core; Waiting = dashed outline;
   Parked = dim small; Changed = amber ring; Selected = bright ring.
 - `Waiting On` links draw dashed arcs between points.
@@ -103,7 +117,7 @@ Replaces the long task list.
 1. **Two bites** — one urgent (owed / due soonest / unblocked), one interesting
    (tagged or user-flagged, novelty/challenge). Each shows `Next` and minutes.
 2. **You owe** — threads with `Owed To`, by `Due`.
-3. **Since yesterday** — threads with `Changed > Seen`, max 5, newest first.
+3. **Since yesterday** — threads with `Changed > seen` (local open log), max 5, newest first.
 4. **Your calls** — pending forks, each with Griot's suggestion.
 5. **Today** — a small meter of steps done today (no cross-day count).
 
@@ -177,12 +191,21 @@ session block and shows a popup: done / next / waiting, with **Another bite** an
 
 ## Workspaces
 
-`workspace = "ads" | "swish"` in `~/.config/griot/config.toml`, with an
-`[areas]` list per workspace (ring order, outermost first). `tasks_dir` and the
-vault path stay per machine as today.
+`workspace = "ads" | "swish"` in `~/.config/griot/config.toml`. `tasks_dir` and
+the vault path stay per machine as today.
 
-Initial rings — Swish: Loose tasks, QA roadmap, Suspension, SAPI cache.
-ADS: Alexander Digital, Builds, Homelab, Life.
+**Rings follow projects.** A ring is a project note; a thread joins it through
+its `Project` link.
+
+- Swish: project notes under `Swish Analytics/Ongoing Projects/` (e.g. SAPI
+  Caching, QA Enterprise Roadmap, Suspension Chain Canary, SAPI DB Load).
+- ADS: project notes under a `projects_dir` set in config (e.g. Alexander
+  Digital, Lurk, Homelab, ALX).
+- Ring budget: the four projects with the most open threads get rings, ordered
+  by thread count (most → outermost). Everything else, plus threads with no
+  project, shares the outer "Loose" ring. `[map].pin = [...]` can force a project
+  onto a ring.
+- A project going quiet drops off the map on its own; nothing to maintain.
 
 ## Abyssal theme
 
@@ -228,10 +251,11 @@ A fourth theme. Deep water; only progress glows.
 - Co-working / body-doubling check-ins.
 - Cross-workspace promises ("1 owed on ADS").
 
-## Open questions
+## Decisions (2026-12-10)
 
-1. Which tasks count as "interesting" for the second bite — a user flag
-   (`Interest: high`), Griot's guess, or both?
-2. Should Swish loose tasks get rings by Jira epic instead of hand-picked areas?
-3. Should parked threads with a date-based `Back When` move back to Moving
-   automatically, or only flag?
+1. **Interesting bite** — tracked from how often a thread is opened (interest
+   score, above), with circling threads excluded and treated as stuck.
+2. **Rings** — follow projects, not hand-picked areas or Jira epics.
+3. **Back When** — a date-based trigger returns the thread to Moving
+   automatically, with an amber "back" ring so the return is noticed.
+   Non-date triggers (`someone asks`, `when X replies`) only flag in the brief.

@@ -44,29 +44,31 @@
 
 - [ ] Install i-have-adhd on both machines; `touch ~/.claude/.i-have-adhd-always`; confirm it loads on session start.
 - [ ] Charter: add a "Reply shape" rule that defers to i-have-adhd; require the `changed / need / next` block at the end of every task session; "details go to the note, not chat." Check Register A no longer contradicts it.
-- [ ] Schema: add `State`, `Area`, `Waiting On`, `Owed To`, `Due`, `Next`, `Next Minutes`, `Back When`, `Steps`, `Changed`, `Seen` with types from the spec.
+- [ ] Schema: add `State`, `Project`, `Waiting On`, `Owed To`, `Due`, `Next`, `Next Minutes`, `Back When`, `Steps`, `Changed` with types from the spec.
 - [ ] `/griot:wrap`: append a `## Sessions` block (changed / need / next / trail, estimated vs actual minutes) and refresh `Next`, `Steps`, `Changed`.
 - [ ] `/griot:meeting` and `/griot:capture`: set `Changed` and refresh `Waiting On` / `Owed To` / `Next` on every thread touched.
-- [ ] Backfill: one-off pass over open tasks in `Swish Analytics/Tasks/` setting `State`, `Area`, `Next`, `Steps` (Griot proposes, Johnathan approves in one batch).
+- [ ] Backfill: one-off pass over open tasks in `Swish Analytics/Tasks/` setting `State`, `Project`, `Next`, `Steps` (Griot proposes, Johnathan approves in one batch).
 - [ ] Verify: `/griot:lint` passes with the new schema.
 
 ## Phase 1 — Thread model
 
 **Files:**
 - Modify: `src/griot/tasks/model.py` (parse new fields onto `TaskNote`)
-- Create: `src/griot/threads/__init__.py`, `src/griot/threads/model.py`, `src/griot/threads/bites.py`
-- Create: `tests/test_threads_model.py`, `tests/test_bites.py`
-- Modify: `src/griot/config.py`, `config.example.toml` (`workspace`, `[areas]`, `[map]`)
+- Create: `src/griot/threads/__init__.py`, `src/griot/threads/model.py`, `src/griot/threads/bites.py`, `src/griot/threads/opens.py`
+- Create: `tests/test_threads_model.py`, `tests/test_bites.py`, `tests/test_opens.py`
+- Modify: `src/griot/config.py`, `config.example.toml` (`workspace`, `projects_dir`, `[map]` incl. `pin`)
 
 **Interfaces:**
-- `threads.model.Thread` — frozen dataclass: `note: TaskNote`, `state`, `area`, `waiting_on`, `owed_to`, `due`, `next`, `next_minutes`, `back_when`, `steps`, `changed`, `seen`.
+- `threads.model.Thread` — frozen dataclass: `note: TaskNote`, `state`, `project`, `waiting_on`, `owed_to`, `due`, `next`, `next_minutes`, `back_when`, `steps`, `changed`.
+- `threads.opens.record(path)`, `seen(path)`, `interest(path, now)`, `is_circling(path, steps_done_since, now)` — backed by `~/.cache/griot/opens.json`, atomic writes, 30-day retention.
+- `threads.model.rings(threads, pin) -> list[project]` — top four projects by open-thread count, pinned first; the rest → Loose.
 - `threads.model.derive_state(note) -> str` — `State` if present, else mapped from `Status` (table in spec).
 - `threads.model.is_changed(thread) -> bool` — `changed > seen`.
 - `threads.bites.pick(threads, today) -> (urgent | None, interesting | None)`.
 
-- [ ] Tests first for: missing fields default cleanly; `Status`→`State` mapping for every special status; `Waiting On` with a `[[link]]` resolves to a thread path; `Changed > Seen` logic; `Next` truncation to 8 words is *not* done by the reader (display only).
-- [ ] Bites: urgent = owed by `Due`, then unblocked-since-yesterday, then highest priority Moving; interesting = flagged `Interest: high`, else the Moving thread with the most recent `Changed` that isn't the urgent one. Never return the same thread twice.
-- [ ] Config: `workspace` and per-workspace `[areas]` list validated in `threads.model.resolve()`.
+- [ ] Tests first for: missing fields default cleanly; `Status`→`State` mapping for every special status; `Waiting On` and `Project` `[[link]]`s resolve to paths; `Changed > seen` logic; interest decays with a 4-day half-life; circling = 4+ opens in 7 days with no step done; ring budget and pinning; `Next` truncation to 8 words is *not* done by the reader (display only).
+- [ ] Bites: urgent = owed by `Due`, then unblocked-since-yesterday, then highest priority Moving; interesting = highest interest score among Moving threads, excluding circling threads and the urgent pick. Never return the same thread twice.
+- [ ] Config: `workspace`, `projects_dir`, `[map].pin` validated in `threads.model.resolve()`.
 
 ## Phase 2 — Left pane and resume card
 
@@ -81,7 +83,8 @@
 - [ ] Left pane sections in order: Two bites, You owe, Since yesterday (max 5), Your calls, Today. Old list stays behind `f`.
 - [ ] Right pane: "Where you left off" first when a trail exists, then steps, then when/then `Next`, then actions.
 - [ ] `Resume here` → existing `c` path, with the trail prepended to the Claude prompt.
-- [ ] Opening a thread writes `Seen` via `tasks/writer.py`.
+- [ ] Opening a thread calls `threads.opens.record()` (local cache, never the vault).
+- [ ] Circling threads show "you keep coming back to this" with an offer to split the next step.
 
 ## Phase 3 — Park with Back When
 
@@ -90,13 +93,14 @@
 - [ ] Tests first: parking writes `State: Parked` and `Back When` in one atomic write; killing writes `State: Killed`; other bytes unchanged.
 - [ ] Chips: `after <next calendar event>` (icalBuddy), `next Monday`, `when <Waiting On> replies`, `someone asks`, custom.
 - [ ] Confirm first step on return (prefilled from `Next`).
-- [ ] Brief (`/griot:brief`) surfaces parked threads whose `Back When` has arrived.
+- [ ] Date-based `Back When` (and chips that resolve to a date) → on that day the thread returns to `State: Moving` (one atomic write) with an amber "back" ring. Test with a frozen clock.
+- [ ] Non-date triggers only flag in `/griot:brief`.
 
 ## Phase 4 — Map tab
 
 **Files:** Create `src/griot/threads/scene.py`, `src/griot/threads/map_app.py`, `tests/test_thread_scene.py`; modify `bin/griot` (map as first center tab when `[map].enabled`), `src/griot/brain/reactor.py` (extract ring geometry so both scenes share it).
 
-- [ ] Tests first: a thread's position is stable across runs (hash of path); ring = `Area` index; unknown area → outermost "Loose" ring; labels only for Moving/Waiting/selected.
+- [ ] Tests first: a thread's position is stable across runs (hash of path); ring = project from `threads.model.rings()`; no project or off-budget → outermost "Loose" ring; labels only for Moving/Waiting/selected.
 - [ ] Styles: Moving bright + spoke, Waiting dashed, Parked dim, Changed amber ring, Selected bright ring; `Waiting On` links as dashed arcs.
 - [ ] Core brightness from today's completed steps (resets at local midnight).
 - [ ] Mouse click selects; selection is shared with the left/right panes through a small state file under `~/.cache/griot/` (panes are separate processes, like the mute flag).
