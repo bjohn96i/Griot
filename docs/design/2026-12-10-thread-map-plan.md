@@ -46,6 +46,7 @@
 - [ ] Charter: add a "Reply shape" rule that defers to i-have-adhd; require the `changed / need / next` block at the end of every task session; "details go to the note, not chat." Check Register A no longer contradicts it.
 - [ ] Schema: add `State`, `Project`, `Waiting On`, `Owed To`, `Due`, `Next`, `Next Minutes`, `Back When`, `Steps` (with `done_at`), `Changed`, `Calls` with types from the spec. Note in the Schema that `Calls` must be block-style YAML.
 - [ ] `/griot:wrap`: append a `## Sessions` block (changed / need / next / trail, estimated vs actual minutes) and refresh `Next`, `Steps`, `Changed`.
+- [ ] `/griot:brief`: list parked threads whose `Back When` is a non-date trigger (`someone asks`, `when X replies`) so they get noticed; date triggers are handled by griot itself (Phase 3).
 - [ ] `/griot:meeting` and `/griot:capture`: set `Changed` and refresh `Waiting On` / `Owed To` / `Next` on every thread touched.
 - [ ] Backfill: one-off pass over open tasks in `Swish Analytics/Tasks/` setting `State`, `Project`, `Next`, `Steps` (Griot proposes, Johnathan approves in one batch).
 - [ ] Verify: `/griot:lint` passes with the new schema.
