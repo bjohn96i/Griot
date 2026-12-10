@@ -46,6 +46,12 @@ def resume_card(t: Thread, trail: Trail | None, circling: bool) -> Text | None:
     for step in t.steps:
         card.append(f" {'✓' if step.done else '·'} {step.name}\n",
                     style=theme.MUTED if step.done else theme.TEXT)
+    for c in t.calls:
+        card.append(f" ? {c.question}", style=f"bold {theme.ACCENT_BRIGHT}")
+        for o in c.options:
+            card.append("  ▸" if o == c.suggest else "  ·", style=theme.ACCENT if o == c.suggest else theme.MUTED)
+            card.append(f" {o}", style=theme.TEXT)
+        card.append("\n")
     if t.next:
         card.append(f" Next  {t.next}", style=f"bold {theme.ACCENT_BRIGHT}")
         if t.next_minutes:

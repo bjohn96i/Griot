@@ -63,8 +63,9 @@ New fields are optional; a note without them renders with sensible defaults.
 | `Next` | string | Griot | One step, ≤ 8 words, written as when/then where possible: `When standup ends, then seed partial keys`. |
 | `Next Minutes` | int | Griot | Estimate for `Next`, after padding (see Estimates). |
 | `Back When` | string or date | user (chip) | Required when parking. The re-entry trigger. A date (or a chip that resolves to one) returns the thread to Moving automatically on that day. |
-| `Steps` | list of `{name, done}` | Griot | The step map. 3–8 items. |
+| `Steps` | list of `{name, done, done_at}` | Griot | The step map. 3–8 items. `done_at` (datetime) is set when a step is marked done. |
 | `Changed` | datetime | Griot | Last time Griot touched this thread for the user's attention. Drives the amber ring until seen. |
+| `Calls` | list of `{question, options, suggest}` | Griot | Pending forks for the left pane's "Your calls". 2–3 `options`; `suggest` is one of them. Griot removes an entry once the user decides. Write it in **block style** (`- question: ...` on separate lines): a question ending in `?` breaks the compact `{...}` form and the whole note then fails to parse. |
 
 The session card (`changed / need / next`) is appended to the note body under a
 `## Sessions` heading, newest first, one block per session:

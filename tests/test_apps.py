@@ -1091,3 +1091,39 @@ async def test_cursor_stays_near_when_opened_row_leaves_the_list(tmp_path):
         await pilot.press("escape")
         await pilot.pause()
         assert pilot.app._current().title == "ChangedA"
+
+
+# --- thread map: your calls ---------------------------------------------------
+
+_CALLS = ("Calls:\n  - question: Which store?\n    options: [Redis, Postgres]\n    suggest: Redis\n"
+          "  - question: Ship Friday?\n    options: [yes, no]")
+
+
+async def test_your_calls_section_between_changed_and_today(tmp_path):
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Top.md", _CALLS, priority=1)
+    _thread_note(d, "Chg.md", "Changed: 2000-01-01 08:00", priority=4)
+    async with _app(tmp_path).run_test() as pilot:
+        prompts = _option_prompts(pilot.app)
+        heads = [next(i for i, p in enumerate(prompts) if h in p and "──" in p)
+                 for h in ("Since yesterday", "Your calls", "Today")]
+        assert heads == sorted(heads)
+        q = next(p for p in prompts if "Which store?" in p)
+        assert "Redis" in q and "Postgres" in q and "Top" in q
+        assert any("Ship Friday?" in p for p in prompts)
+
+
+async def test_call_row_opens_its_threads_detail(tmp_path):
+    from griot.tasks.detail import TaskDetailScreen
+
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Only.md", _CALLS, priority=1)
+    async with _app(tmp_path).run_test() as pilot:
+        lst = pilot.app.query_one("#task-list")
+        idx = next(i for i in range(lst.option_count) if "Which store?" in str(lst.get_option_at_index(i).prompt))
+        lst.highlighted = idx
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, TaskDetailScreen)
+        assert pilot.app.screen.note.title == "Only"
+        assert "Which store?" in str(pilot.app.screen.query_one("#detail-resume").content)

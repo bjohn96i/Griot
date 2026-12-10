@@ -11,7 +11,7 @@
 ## Rulings made while expanding (veto any)
 
 1. **The "right pane" resume card lives in `TaskDetailScreen`** (the Enter overlay) for now. The right pane is the status process, and cross-pane selection sharing is Phase 4. The card moves then.
-2. **"Your calls" is omitted.** The spec has no field or source for pending forks. Proposal if you want it: a `Calls` frontmatter list of `{question, options, suggest}`. Left out rather than invented.
+2. **"Your calls" added (Johnathan, 2026-12-10)** from a new `Calls` frontmatter list of `{question, options, suggest}`, block-style YAML only. One row per call, shown even when its thread is already a bite; it sits between Since yesterday and Today.
 3. **"Steer" action omitted** (undefined in the spec); `Park` is Phase 3. Actions shown: Resume here (`c`), Open note (`o`).
 4. **Gate:** everything below is behind `[map].enabled`. Disabled ⇒ no needs view, no opens recorded, no trail in the Claude prompt.
 5. **One row per thread.** Sections fill in order (bites → you owe → since yesterday); a thread already shown above is skipped below. OptionList ids must be unique, and one appearance is less noise.

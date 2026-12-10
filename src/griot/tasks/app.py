@@ -18,7 +18,7 @@ from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
 from griot.threads import opens
-from griot.threads.model import Thread, build, resolve as resolve_map, steps_done_since
+from griot.threads.model import Call, Thread, build, resolve as resolve_map, steps_done_since
 from griot.threads.resume import last_trail, trail_prompt
 
 # Task-list filters: (label, predicate). "Open" is the default working set —
@@ -40,6 +40,7 @@ _STATUS_ORDER = ["In Progress", "To Do", "Active", "Backlog", "Paused",
                  "Done", "Cancelled"]
 
 _HDR_PREFIX = "__hdr__:"
+_CALL_PREFIX = "__call__"   # __call__<n>:<path>; a thread can have several calls
 
 
 def _default_tmux_runner(cmd: list[str]) -> None:
@@ -182,7 +183,7 @@ class TasksApp(App):
             sound.disk_read()
         today = date.today()
         current = self._current()
-        selected_path = str(current.path) if current else None
+        selected_path = self._highlighted_id() if current else None
         old_idx = getattr(self, "_list").highlighted
         self._sig = dir_signature(self.config.tasks_path)
         all_notes = scan(self.config.tasks_path, today)
@@ -229,6 +230,15 @@ class TasksApp(App):
 
         self._restore_highlight(selected_path, old_idx)
 
+    def _highlighted_id(self) -> str | None:
+        lst = self._list
+        if lst.highlighted is None:
+            return None
+        try:
+            return lst.get_option_at_index(lst.highlighted).id
+        except Exception:
+            return None
+
     def thread_for(self, note: TaskNote) -> Thread:
         return build(note, projects_path=self.map_cfg["projects_path"],
                      tasks_path=self.config.tasks_path)
@@ -241,6 +251,19 @@ class TasksApp(App):
             card.append(f"\n   {t.next}", style=theme.TEXT)
             if t.next_minutes:
                 card.append(f" · {t.next_minutes} min", style=theme.MUTED)
+        return card
+
+    def _call_card(self, t: Thread, c: Call) -> Text:
+        card = Text()
+        card.append(f"? {c.question}", style=f"bold {theme.ACCENT_BRIGHT}")
+        others = [o for o in c.options if o != c.suggest]
+        card.append("\n   ")
+        if c.suggest:
+            card.append(f"▸ {c.suggest}", style=theme.ACCENT)
+            if others:
+                card.append(" · ", style=theme.MUTED)
+        card.append(" / ".join(others), style=theme.TEXT)
+        card.append(f"\n   {t.note.title}", style=theme.MUTED)
         return card
 
     def _needs_view(self, all_notes: list[TaskNote], today: date) -> tuple[list[TaskNote], list[Option]]:
@@ -261,6 +284,13 @@ class TasksApp(App):
                 shown.append(t.note)
                 options.append(Option(self._thread_card(t, today, t.note.path in needs.circling),
                                       id=str(t.note.path)))
+        if needs.calls:
+            options.append(Option(self._header_line("Your calls"),
+                                  id=f"{_HDR_PREFIX}Your calls", disabled=True))
+            for i, (t, c) in enumerate(needs.calls):
+                if t.note not in shown:
+                    shown.append(t.note)
+                options.append(Option(self._call_card(t, c), id=f"{_CALL_PREFIX}{i}:{t.note.path}"))
         meter = Text.assemble(self._header_line("Today"), "  ",
                               ("▮" * min(needs.today_steps, 10), theme.ACCENT_BRIGHT),
                               (f" {needs.today_steps}", theme.MUTED))
@@ -283,6 +313,8 @@ class TasksApp(App):
     def _note_for_id(self, oid: str | None) -> TaskNote | None:
         if not oid or oid.startswith(_HDR_PREFIX):
             return None
+        if oid.startswith(_CALL_PREFIX):
+            oid = oid.split(":", 1)[1]
         return next((n for n in self.notes if str(n.path) == oid), None)
 
     def _current(self) -> TaskNote | None:

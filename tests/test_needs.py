@@ -6,7 +6,7 @@ import pytest
 from griot.tasks.model import TaskNote
 from griot.tasks.needs import build_needs
 from griot.threads import opens
-from griot.threads.model import Step, Thread
+from griot.threads.model import Call, Step, Thread
 
 NOW = datetime(2026, 12, 10, 12, 0)
 TODAY = NOW.date()
@@ -90,3 +90,14 @@ def test_opens_store_is_read_once_per_build(store, monkeypatch):
     calls.clear()
     build_needs([T(f"t{i}") for i in range(10)], TODAY, NOW, store)
     assert len(calls) == 1
+
+
+def test_calls_listed_for_live_threads_and_not_deduped(store):
+    c1, c2 = Call("Which store?", ("Redis", "PG"), "Redis"), Call("Ship Friday?", ("yes", "no"), None)
+    urgent = T("urgent", priority=1, calls=(c1, c2))
+    parked = T("parked", "Parked", calls=(c1,))
+    done = T("done", "Done", calls=(c1,))
+    n = build_needs([urgent, parked, done], TODAY, NOW, store)
+    assert n.urgent is urgent                       # also shown as a bite
+    assert [(t.note.title, c.question) for t, c in n.calls] == [
+        ("urgent", "Which store?"), ("urgent", "Ship Friday?")]

@@ -5,6 +5,7 @@ import pytest
 
 from griot.tasks.model import TaskNote, parse_task
 from griot.threads.model import (
+    Call,
     Step,
     Thread,
     build,
@@ -181,3 +182,16 @@ def test_resolve_defaults_and_validation(tmp_path):
     assert r["enabled"] and r["pin"] == ["Lurk"] and r["projects_path"] == tmp_path / "Projects"
     with pytest.raises(ValueError):
         resolve({"pin": "Lurk"}, "", tmp_path, "T")
+
+
+def test_calls_parse_with_suggestion(tmp_path):
+    t = thread(tmp_path, "Calls:\n  - question: Which store?\n    options: [Redis, Postgres]\n    suggest: Redis")
+    assert t.calls == (Call("Which store?", ("Redis", "Postgres"), "Redis"),)
+
+
+def test_calls_tolerate_junk(tmp_path):
+    t = thread(tmp_path, "Calls:\n  - options: [a, b]\n  - question: Q\n    options: oops\n"
+                         "  - question: R\n    options: [a, '', 5]\n  - nope")
+    assert t.calls == (Call("Q", (), None), Call("R", ("a", "5"), None))
+    assert thread(tmp_path, "Calls: nope").calls == ()
+    assert thread(tmp_path).calls == ()

@@ -3,9 +3,10 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from griot.tasks.heat import sort_key
 from griot.threads import opens
 from griot.threads.bites import pick
-from griot.threads.model import Thread, is_changed, is_open, steps_done_since
+from griot.threads.model import Call, Thread, is_changed, is_open, steps_done_since
 
 CHANGED_MAX = 5
 
@@ -16,6 +17,7 @@ class Needs:
     interesting: Thread | None
     owed: tuple[Thread, ...]
     changed: tuple[Thread, ...]
+    calls: tuple[tuple[Thread, Call], ...]
     today_steps: int
     circling: frozenset[Path]
 
@@ -45,4 +47,8 @@ def build_needs(threads: list[Thread], today: date, now: datetime,
     today_steps = sum(
         1 for t in threads for s in t.steps if s.done and s.done_at and s.done_at.date() == today
     )
-    return Needs(urgent, interesting, tuple(owed), tuple(changed), today_steps, circling)
+    # a call is a decision waiting on you, so it is listed even when its thread is shown above
+    live = sorted((t for t in threads if is_open(t) and t.state != "Parked" and t.calls),
+                  key=lambda t: sort_key(t.note, today))
+    calls = tuple((t, c) for t in live for c in t.calls)
+    return Needs(urgent, interesting, tuple(owed), tuple(changed), calls, today_steps, circling)

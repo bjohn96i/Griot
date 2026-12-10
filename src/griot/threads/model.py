@@ -24,6 +24,14 @@ class Step:
 
 
 @dataclass(frozen=True)
+class Call:
+    """A pending fork: a question, 2-3 options, and Griot's suggestion (one of them)."""
+    question: str
+    options: tuple[str, ...] = ()
+    suggest: str | None = None
+
+
+@dataclass(frozen=True)
 class Thread:
     note: TaskNote
     state: str
@@ -37,6 +45,7 @@ class Thread:
     back_when: str | date | None = None
     steps: tuple[Step, ...] = ()
     changed: datetime | None = None
+    calls: tuple[Call, ...] = ()
 
 
 def derive_state(note: TaskNote) -> str:
@@ -93,6 +102,20 @@ def _steps(value) -> tuple[Step, ...]:
     )
 
 
+def _calls(value) -> tuple[Call, ...]:
+    if not isinstance(value, list):
+        return ()
+    out = []
+    for c in value:
+        q = _text(c.get("question")) if isinstance(c, dict) else None
+        if q is None:
+            continue
+        opts = c.get("options")
+        opts = tuple(str(o) for o in opts if str(o).strip()) if isinstance(opts, list) else ()
+        out.append(Call(q, opts, _text(c.get("suggest"))))
+    return tuple(out)
+
+
 def _minutes(value) -> int | None:
     if isinstance(value, bool):
         return None
@@ -120,6 +143,7 @@ def build(note: TaskNote, *, projects_path: Path | None, tasks_path: Path) -> Th
         back_when=_to_date(back) or _text(back),
         steps=_steps(m.get("Steps")),
         changed=_dt(m.get("Changed")),
+        calls=_calls(m.get("Calls")),
     )
 
 
