@@ -1253,7 +1253,7 @@ async def test_selection_changed_elsewhere_moves_the_highlight(tmp_path):
     from griot.threads import selection
     d = (tmp_path / "Tasks").resolve()
     (tmp_path / "Tasks").mkdir(exist_ok=True)
-    _thread_note(d, "Alpha.md", priority=1)
+    _thread_note(d, "Alpha.md", "Owed To: Corey", priority=1)
     _thread_note(d, "Bravo.md", "Owed To: Aric", priority=2)
     async with _sel_app(tmp_path).run_test() as pilot:
         await pilot.pause()
