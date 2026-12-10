@@ -1285,3 +1285,74 @@ async def test_map_disabled_writes_no_selection(tmp_path):
         await pilot.press("j")
         await pilot.pause()
     assert not (tmp_path / "sel").exists()
+
+
+# --- thread map: focus mode ----------------------------------------------------
+
+def _focus_app(tmp_path, enabled=True):
+    return TasksApp(config=_map_cfg(tmp_path, enabled), tmux_runner=lambda c: None,
+                    opens_store=tmp_path / "opens.json", selection_store=tmp_path / "sel",
+                    focus_store=tmp_path / "focus.json")
+
+
+def _focus_vault(tmp_path):
+    d = tmp_path / "Tasks"
+    _thread_note(d, "Alpha.md", "Owed To: Corey", "Next: seed keys", "Next Minutes: 20", priority=1)
+    _thread_note(d, "Bravo.md", "Owed To: Aric", priority=2)
+    _thread_note(d, "Charlie.md", "Changed: 2000-01-01 08:00", priority=4)
+    return d.resolve()
+
+
+async def test_c_starts_a_focus_with_the_padded_target(tmp_path):
+    from griot.threads import focus
+    d = _focus_vault(tmp_path)
+    async with _focus_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        lst = pilot.app.query_one("#task-list")
+        lst.highlighted = next(i for i in range(lst.option_count) if lst.get_option_at_index(i).id == str(d / "Alpha.md"))
+        await pilot.press("c")
+    f = focus.read(datetime.now(), tmp_path / "focus.json")
+    assert f.path == d / "Alpha.md" and f.minutes == 20
+
+
+async def test_c_starts_no_focus_when_map_disabled(tmp_path):
+    _focus_vault(tmp_path)
+    async with _focus_app(tmp_path, enabled=False).run_test() as pilot:
+        await pilot.press("c")
+    assert not (tmp_path / "focus.json").exists()
+
+
+async def test_focus_collapses_the_list_to_the_active_thread(tmp_path):
+    from griot.threads import focus
+    d = _focus_vault(tmp_path)
+    focus.start(d / "Alpha.md", "Alpha", 20, datetime.now(), tmp_path / "focus.json")
+    async with _focus_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        prompts = _option_prompts(pilot.app)
+        assert any("Alpha" in p for p in prompts)
+        assert not any("Bravo" in p or "Charlie" in p for p in prompts)
+        assert any("+2 threads · 1 changed" in p for p in prompts)
+
+
+async def test_z_ends_focus_and_restores_the_needs_view(tmp_path):
+    from griot.threads import focus
+    d = _focus_vault(tmp_path)
+    focus.start(d / "Alpha.md", "Alpha", 20, datetime.now(), tmp_path / "focus.json")
+    async with _focus_app(tmp_path).run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("z")
+        await pilot.pause()
+        assert any("Bravo" in p for p in _option_prompts(pilot.app))
+    assert not (tmp_path / "focus.json").exists()
+
+
+async def test_focus_on_a_vanished_or_parked_thread_ends_cleanly(tmp_path):
+    from griot.threads import focus
+    d = _focus_vault(tmp_path)
+    _thread_note(d, "Parked.md", "State: Parked", priority=3)
+    for name in ("gone.md", "Parked.md"):
+        focus.start(d / name, name, 20, datetime.now(), tmp_path / "focus.json")
+        async with _focus_app(tmp_path).run_test() as pilot:
+            await pilot.pause()
+            assert any("Bravo" in p for p in _option_prompts(pilot.app))
+        assert not (tmp_path / "focus.json").exists()

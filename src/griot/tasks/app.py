@@ -17,8 +17,8 @@ from griot.tasks.model import TaskNote
 from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
-from griot.threads import opens, park, selection
-from griot.threads.model import Call, Thread, build, resolve as resolve_map, steps_done_since
+from griot.threads import estimates, focus, opens, park, selection
+from griot.threads.model import Call, Thread, build, is_open, resolve as resolve_map, steps_done_since
 from griot.threads.resume import last_trail, trail_prompt
 
 # Task-list filters: (label, predicate). "Open" is the default working set —
@@ -62,6 +62,7 @@ class TasksApp(App):
         ("t", "touch", "Touch"),
         ("p", "priority", "Priority"),
         ("x", "park", "Park"),
+        ("z", "unfocus", "Unfocus"),
         ("f", "filter", "Filter"),
         ("r", "rescan", "Rescan"),
     ]
@@ -74,6 +75,7 @@ class TasksApp(App):
         opener: Callable[[str], None] | None = None,
         opens_store: Path = opens.DEFAULT_STORE,
         selection_store: Path = selection.DEFAULT,
+        focus_store: Path = focus.DEFAULT,
     ) -> None:
         # The palette must be live BEFORE App.__init__: that is where Textual
         # reads CSS_PATH and freezes $bg/$panel/$border through
@@ -90,6 +92,7 @@ class TasksApp(App):
         self.map_cfg = resolve_map(cfg.map, cfg.projects_dir, cfg.vault_path, cfg.tasks_dir)
         self.opens_store = opens_store
         self.selection_store = selection_store
+        self.focus_store = focus_store
         self._shared: Path | None = None   # last selection written or adopted, so the panes don't ping-pong
         self._view_changed = False
         self._day = date.today()   # a new day can wake parked threads even if no file changed
@@ -265,7 +268,7 @@ class TasksApp(App):
         hint = "" if vault_ok else "vault not found — check iCloud sync"
         self._footer.update(
             Text(hint or (" ⏎ view · o tab · c claude · J jira · t touch · p pri · f filter"
-                          + (" · x park" if self.map_cfg["enabled"] else "")),
+                          + (" · x park · z unfocus" if self.map_cfg["enabled"] else "")),
                  style=theme.MUTED)
         )
 
@@ -310,6 +313,9 @@ class TasksApp(App):
     def _needs_view(self, all_notes: list[TaskNote], today: date) -> tuple[list[TaskNote], list[Option]]:
         threads = [self.thread_for(n) for n in all_notes if not n.parse_error]
         needs: Needs = build_needs(threads, today, datetime.now(), self.opens_store)
+        collapsed = self._focus_view(threads, needs, today)
+        if collapsed:
+            return collapsed
         sections = [
             ("Two bites", [t for t in (needs.urgent, needs.interesting) if t]),
             ("You owe", list(needs.owed)),
@@ -337,6 +343,30 @@ class TasksApp(App):
                               (f" {needs.today_steps}", theme.MUTED))
         options.append(Option(meter, id=f"{_HDR_PREFIX}Today", disabled=True))
         return shown, options
+
+    def _focus_view(self, threads: list[Thread], needs: Needs, today: date):
+        """With a live focus the list is just that thread and a count of the rest.
+        A focus on a thread that is gone, parked or finished is ended."""
+        f = focus.read(datetime.now(), self.focus_store)
+        if f is None:
+            return None
+        t = next((t for t in threads if t.note.path == f.path), None)
+        if t is None or t.state not in ("Moving", "Waiting"):
+            focus.stop(self.focus_store)
+            return None
+        others = [o for o in threads if o is not t and is_open(o)]
+        changed = sum(1 for o in needs.changed if o is not t)
+        summary = Text(f" +{len(others)} threads · {changed} changed", style=theme.MUTED)
+        return [t.note], [
+            Option(self._header_line("Focus"), id=f"{_HDR_PREFIX}Focus", disabled=True),
+            Option(self._thread_card(t, today, t.note.path in needs.circling), id=str(t.note.path)),
+            Option(summary, id=f"{_HDR_PREFIX}Rest", disabled=True),
+        ]
+
+    def action_unfocus(self) -> None:
+        if self.map_cfg["enabled"]:
+            focus.stop(self.focus_store)
+            self._rescan()
 
     def _restore_highlight(self, path: str | None, old_idx: int | None = None) -> None:
         lst = self._list
@@ -438,6 +468,18 @@ class TasksApp(App):
             "-n", note.title[:18],
             claude_cmd,
         ])
+        if self.map_cfg["enabled"]:
+            self._start_focus(note)
+
+    def _start_focus(self, note: TaskNote) -> None:
+        now = datetime.now()
+        minutes = estimates.target(self.thread_for(note).next_minutes,
+                                   estimates.ratio(estimates.collect(self.config.tasks_path)))
+        try:
+            focus.start(note.path, note.title, minutes, now, self.focus_store)
+        except OSError:
+            return
+        self._rescan()
 
     def park_note(self, note: TaskNote) -> None:
         """Popup to park or kill. tmux display-popup blocks until it closes; the 5s poll
