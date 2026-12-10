@@ -18,7 +18,8 @@ from griot.tasks.needs import Needs, build_needs
 from griot.tasks.scanner import dir_signature, scan
 from griot.tasks.writer import cycle_priority, touch
 from griot.threads import opens
-from griot.threads.model import Thread, build, resolve as resolve_map
+from griot.threads.model import Thread, build, resolve as resolve_map, steps_done_since
+from griot.threads.resume import last_trail, trail_prompt
 
 # Task-list filters: (label, predicate). "Open" is the default working set —
 # everything except completed/cancelled work, so Done tasks don't bury the
@@ -328,15 +329,31 @@ class TasksApp(App):
             f"griot-view {shlex.quote(str(note.path))}",
         ])
 
-    def open_note_in_claude(self, note: TaskNote) -> None:
+    def is_circling(self, note: TaskNote) -> bool:
+        now = datetime.now()
+        done = steps_done_since(self.thread_for(note), 7, now)
+        return opens.is_circling(note.path, done, now, self.opens_store)
+
+    def split_next_in_claude(self, note: TaskNote) -> None:
+        self.open_note_in_claude(note, task=(
+            "I keep opening this without finishing a step. Propose a much smaller "
+            "first step (under 10 minutes) and update Next in the note."))
+
+    def open_note_in_claude(self, note: TaskNote, task: str | None = None) -> None:
         """New center tab: a Claude Code session primed to work on this task,
         with both the vault (task context) and the repos dir (code edits)
         granted via --add-dir. The prompt comes first so the variadic
         --add-dir at the end can't swallow it."""
         prompt = (
             f"Read the task note at {note.path} and help me work on it. "
-            "Start by summarizing the task and proposing a plan."
+            + (task or "Start by summarizing the task and proposing a plan.")
         )
+        if self.map_cfg["enabled"]:
+            from griot.tasks.detail import note_body
+
+            trail = last_trail(note_body(note.path))
+            if trail:
+                prompt = f"{trail_prompt(trail)} {prompt}"
         claude_cmd = (
             f"claude {shlex.quote(prompt)}"
             f" --add-dir {shlex.quote(str(self.config.vault_path))}"

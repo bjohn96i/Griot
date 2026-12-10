@@ -58,6 +58,12 @@ TaskDetailScreen {
     height: 1;
     margin: 1 0 0 0;
 }
+.detail-resume {
+    padding: 0 1;
+    height: auto;
+    max-height: 14;
+    margin: 1 0 0 0;
+}
 #detail-scroll {
     background: $bg;
     margin: 1 0 0 0;

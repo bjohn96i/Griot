@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -954,3 +954,118 @@ async def test_map_disabled_keeps_old_behaviour(tmp_path):
         await pilot.press("enter")
         await pilot.pause()
         assert not store.exists()
+
+
+# --- thread map: resume card -------------------------------------------------
+
+_SESSIONS = """
+## Sessions
+### 2026-12-10 09:32 · 32 min
+- changed: partial keys pass on 3 sports
+- need: stage access from Aric
+- next: confirm on stage
+- trail: seeded partial keys · cold-started poller · cache_helper.py:212
+"""
+
+
+def _resume_vault(tmp_path, sessions=True, fields=True):
+    d = tmp_path / "Tasks"
+    d.mkdir(exist_ok=True)
+    fm = ["Status: In Progress", "Priority: 1"]
+    if fields:
+        fm += ["Next: confirm on stage", "Next Minutes: 25",
+               "Steps:\n  - {name: seed keys, done: true}\n  - {name: assert rehydration, done: false}"]
+    body = "body\n" + (_SESSIONS if sessions else "")
+    (d / "Alpha.md").write_text("---\n" + "\n".join(fm) + "\n---\n" + body)
+
+
+async def _detail_text(app, pilot) -> str:
+    await pilot.press("enter")
+    await pilot.pause()
+    return str(app.screen.query_one("#detail-resume").content)
+
+
+async def test_resume_card_shows_trail_steps_and_next(tmp_path):
+    _resume_vault(tmp_path)
+    async with _app(tmp_path).run_test() as pilot:
+        card = await _detail_text(pilot.app, pilot)
+        for s in ("Where you left off", "seeded partial keys", "cold-started poller",
+                  "cache_helper.py:212", "seed keys", "assert rehydration",
+                  "confirm on stage", "25 min"):
+            assert s in card
+
+
+async def test_resume_card_without_sessions_still_shows_steps(tmp_path):
+    _resume_vault(tmp_path, sessions=False)
+    async with _app(tmp_path).run_test() as pilot:
+        card = await _detail_text(pilot.app, pilot)
+        assert "Where you left off" not in card and "assert rehydration" in card
+
+
+async def test_resume_card_for_bare_note_is_empty_and_mounts(tmp_path):
+    _resume_vault(tmp_path, sessions=False, fields=False)
+    async with _app(tmp_path).run_test() as pilot:
+        assert (await _detail_text(pilot.app, pilot)) == ""
+
+
+async def test_resume_card_absent_when_map_disabled(tmp_path):
+    _resume_vault(tmp_path)
+    async with _app(tmp_path, enabled=False).run_test() as pilot:
+        assert (await _detail_text(pilot.app, pilot)) == ""
+
+
+def _claude_cmd(calls) -> str:
+    return " ".join(calls[-1])
+
+
+async def test_c_seeds_claude_with_trail_when_enabled(tmp_path):
+    _resume_vault(tmp_path)
+    calls: list = []
+    app = TasksApp(config=_map_cfg(tmp_path), tmux_runner=calls.append,
+                   opens_store=tmp_path / "opens.json")
+    async with app.run_test() as pilot:
+        await pilot.press("c")
+    assert "seeded partial keys" in _claude_cmd(calls)
+
+
+async def test_c_prompt_unchanged_when_map_disabled(tmp_path):
+    _resume_vault(tmp_path)
+    calls: list = []
+    app = TasksApp(config=_map_cfg(tmp_path, False), tmux_runner=calls.append,
+                   opens_store=tmp_path / "opens.json")
+    async with app.run_test() as pilot:
+        await pilot.press("c")
+    assert "seeded partial keys" not in _claude_cmd(calls)
+    assert "proposing a plan" in _claude_cmd(calls)
+
+
+def _circle(store, path, n=4):
+    from datetime import timedelta
+    from griot.threads import opens
+    for d in range(n):
+        opens.record(path, datetime.now() - timedelta(days=d), store)
+
+
+async def test_circling_thread_offers_split_and_s_opens_claude(tmp_path):
+    _resume_vault(tmp_path, fields=False)
+    store = tmp_path / "opens.json"
+    _circle(store, tmp_path / "Tasks" / "Alpha.md", n=3)   # the Enter below is the 4th
+    calls: list = []
+    app = TasksApp(config=_map_cfg(tmp_path), tmux_runner=calls.append, opens_store=store)
+    async with app.run_test() as pilot:
+        card = await _detail_text(app, pilot)
+        assert "you keep coming back to this" in card
+        await pilot.press("s")
+    assert "smaller" in _claude_cmd(calls)
+
+
+async def test_s_does_nothing_when_not_circling(tmp_path):
+    _resume_vault(tmp_path)
+    calls: list = []
+    app = TasksApp(config=_map_cfg(tmp_path), tmux_runner=calls.append,
+                   opens_store=tmp_path / "opens.json")
+    async with app.run_test() as pilot:
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("s")
+    assert calls == []
