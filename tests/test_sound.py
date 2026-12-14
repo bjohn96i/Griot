@@ -113,10 +113,12 @@ def test_write_wav_produces_a_real_mono_16_bit_file(tmp_path):
 
 def test_ensure_assets_writes_both_and_is_idempotent(tmp_path):
     a = sound.ensure_assets(tmp_path, whir_seconds=0.5)
-    assert set(a) == {"whir", "seek", "clicks", "writes", "reads"}
+    assert set(a) == {"whir", "seek", "clicks", "writes", "reads",
+                      *(f"ping_{k}" for k in sound.PING_KINDS)}
     for family in ("clicks", "writes", "reads"):
         assert len(a[family]) == sound.CLICK_VARIANTS, family
-    everything = [a["whir"], a["seek"], *a["clicks"], *a["writes"], *a["reads"]]
+    everything = [a["whir"], a["seek"], *a["clicks"], *a["writes"], *a["reads"],
+                  *(a[f"ping_{k}"] for k in sound.PING_KINDS)]
     assert all(p.exists() and p.stat().st_size > 44 for p in everything)
     stamps = {p: p.stat().st_mtime_ns for p in everything}
     again = sound.ensure_assets(tmp_path, whir_seconds=0.5)
@@ -208,7 +210,8 @@ def _assets(tmp_path):
     return {"whir": tmp_path / "whir.wav", "seek": tmp_path / "seek.wav",
             "clicks": [tmp_path / f"click{i}.wav" for i in (1, 2, 3)],
             "writes": [tmp_path / f"write{i}.wav" for i in (1, 2, 3)],
-            "reads": [tmp_path / f"read{i}.wav" for i in (1, 2, 3)]}
+            "reads": [tmp_path / f"read{i}.wav" for i in (1, 2, 3)],
+            **{f"ping_{k}": tmp_path / f"ping-{k}.wav" for k in sound.PING_KINDS}}
 
 
 def _wait(predicate, timeout=2.0):
@@ -844,3 +847,85 @@ def test_a_stopped_cached_player_still_replays(tmp_path):
     assert again is handle
     assert handle.poll() is None, "a killed player must come back on retrigger"
     av.kill(handle)
+
+
+# ------------------------------------------------------------------ pings ----
+
+def _slice(xs, a, b):
+    n = len(xs)
+    return xs[int(n * a):int(n * b)]
+
+
+def test_every_ping_kind_synthesizes_audible_int16():
+    for kind in sound.PING_KINDS:
+        xs = sound.ping_samples(kind)
+        assert len(xs) > 0.2 * sound.SAMPLE_RATE and max(abs(x) for x in xs) > 1000, kind
+
+
+def test_ping_lengths_and_loudness_follow_the_spec():
+    single, double = sound.ping_samples("single"), sound.ping_samples("double")
+    soft = sound.ping_samples("soft")
+    assert len(double) > len(single)
+    assert _rms(soft) < _rms(single)
+
+
+def test_rising_ping_climbs_in_pitch():
+    xs = sound.ping_samples("rising")
+    first, last = _slice(xs, 0.0, 0.2), _slice(xs, 0.45, 0.75)
+    rate = sound.SAMPLE_RATE
+    assert _goertzel(first, 660.0, rate) > _goertzel(first, 1100.0, rate)
+    assert _goertzel(last, 1100.0, rate) > _goertzel(last, 660.0, rate)
+
+
+def test_unknown_ping_kind_is_an_error():
+    with pytest.raises(ValueError, match="ping"):
+        sound.ping_samples("nope")
+
+
+def test_pings_flag_defaults_on_and_is_a_bool():
+    assert sound.resolve({}, {})["pings"] is True
+    assert sound.resolve({}, {"pings": 0})["pings"] is False
+
+
+def test_each_ping_plays_its_own_asset_at_the_one_shot_gain(tmp_path):
+    pl = FakePlayer()
+    eng = _engine(tmp_path, pl, whir=False, seek=False, clicks=False, volume=0.1)
+    eng.start()
+    try:
+        for kind in sound.PING_KINDS:
+            eng._last.clear()
+            before = len(pl.names())
+            eng.ping(kind)
+            assert _wait(lambda: len(pl.names()) > before), kind
+            assert pl.names()[-1] == f"ping-{kind}.wav"
+        assert {round(v, 3) for _, v, _ in pl.calls} == {0.18}
+    finally:
+        eng.stop()
+
+
+def test_pings_false_silences_pings_but_not_the_drive(tmp_path):
+    pl = FakePlayer()
+    eng = _engine(tmp_path, pl, whir=False, seek=False, clicks=True, pings=False,
+                  click_min=300.0, click_max=300.0)
+    eng.start()
+    try:
+        eng.ping("single")
+        assert not _wait(lambda: bool(pl.calls), timeout=0.3)
+        eng.disk_write()
+        assert _wait(lambda: bool(pl.calls))
+    finally:
+        eng.stop()
+
+
+def test_unknown_ping_kind_or_no_engine_never_raises(tmp_path):
+    pl = FakePlayer()
+    eng = _engine(tmp_path, pl, whir=False, seek=False, clicks=False)
+    eng.start()
+    try:
+        eng.ping("nope")
+        assert pl.calls == []
+    finally:
+        eng.stop()
+    sound.shutdown()
+    sound.ping("single")
+    assert sound.engine() is None

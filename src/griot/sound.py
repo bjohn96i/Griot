@@ -56,14 +56,18 @@ THREAD_NAME = "griot-whir"
 PREP_THREAD_NAME = "griot-synth"
 TICK_THREAD_NAME = "griot-tick"
 SEEK_DEBOUNCE = 0.35        # a burst of state changes is one seek, not twelve
+PING_DEBOUNCE = 0.15
 CLICK_DEBOUNCE = 0.12       # a click is short; only collapse true simultaneity
 WRITE_DEBOUNCE = 0.25       # a write burst is ~400ms; do not let them stack
 READ_DEBOUNCE = 0.20
 MIN_PLAY_SECONDS = 0.2      # anything shorter means afplay failed; back off
 
+PING_KINDS = ("single", "double", "rising", "soft")   # step, unblock, finish, settle
+
 DEFAULTS: dict[str, object] = {
     "enabled": False,       # opt-in: this is a thing you choose to hear
     "volume": 0.15,
+    "pings": True,          # sonar pings for map rewards; still silent unless enabled
     "whir": True,
     "seek": True,
     "clicks": True,
@@ -85,7 +89,7 @@ def resolve(theme_default: dict, user: dict) -> dict:
     if not 0.0 <= vol <= 1.0:
         raise ValueError(f"volume: expected 0.0 to 1.0, got {vol!r}")
     cfg["volume"] = vol
-    for flag in ("enabled", "whir", "seek", "clicks"):
+    for flag in ("enabled", "whir", "seek", "clicks", "pings"):
         cfg[flag] = bool(cfg[flag])
     lo, hi = float(cfg["click_min"]), float(cfg["click_max"])
     if lo <= 0 or hi < lo:
@@ -270,6 +274,35 @@ def read_samples(rate: int = SAMPLE_RATE, seed: int = 0) -> list[int]:
     return _to_int16(_highpass(buf, 120.0, rate), peak=0.60)
 
 
+# kind -> (start seconds, Hz) per tone, decay time constant, total seconds, peak
+_PINGS = {
+    "single": (((0.0, 880.0),), 0.12, 0.55, 0.85),
+    "double": (((0.0, 880.0), (0.16, 880.0)), 0.12, 0.75, 0.85),
+    "rising": (((0.0, 660.0), (0.14, 880.0), (0.28, 1100.0)), 0.12, 0.90, 0.85),
+    "soft": (((0.0, 440.0),), 0.09, 0.40, 0.35),
+}
+
+
+def ping_samples(kind: str, rate: int = SAMPLE_RATE) -> list[int]:
+    """A sonar ping: a sine with a soft attack and an exponential decay.
+
+    The 2x harmonic at a fifth of the level keeps it from sounding like a test
+    tone; `rising` climbs 660, 880, 1100 Hz so it reads as completion."""
+    if kind not in _PINGS:
+        raise ValueError(f"unknown ping kind {kind!r}; choose from {', '.join(PING_KINDS)}")
+    tones, tau, seconds, peak = _PINGS[kind]
+    buf = [0.0] * int(seconds * rate)
+    attack = int(0.005 * rate)
+    for start, hz in tones:
+        at = int(start * rate)
+        for i in range(min(len(buf) - at, int(6 * tau * rate))):
+            t = i / rate
+            env = math.exp(-t / tau) * min(1.0, i / attack)
+            buf[at + i] += env * (math.sin(2 * math.pi * hz * t)
+                                  + 0.2 * math.sin(4 * math.pi * hz * t))
+    return _to_int16(buf, peak=peak)
+
+
 # ------------------------------------------------------------------ assets --
 
 def write_wav(path: Path | str, samples: list[int], rate: int = SAMPLE_RATE) -> Path:
@@ -312,11 +345,14 @@ def ensure_assets(directory: Path | str | None = None,
         variants[key] = [(d / f"{stem}{i + 1}-{v}.wav",
                           (lambda i=i, m=maker: m(rate, seed=i + 1)))
                          for i in range(CLICK_VARIANTS)]
+    for kind in PING_KINDS:
+        singles[f"ping_{kind}"] = (d / f"ping-{kind}-{v}.wav",
+                                   (lambda k=kind: ping_samples(k, rate)))
     everything = [*singles.values(), *(pair for group in variants.values() for pair in group)]
     for path, make in everything:
         if not path.exists() or path.stat().st_size <= 44:
             write_wav(path, make(), rate)
-    out = {"whir": singles["whir"][0], "seek": singles["seek"][0]}
+    out = {name: path for name, (path, _) in singles.items()}
     for key, group in variants.items():
         out[key] = [path for path, _ in group]
     return out
@@ -659,6 +695,7 @@ class SoundEngine:
         "click": ("clicks", "clicks", CLICK_DEBOUNCE),
         "write": ("clicks", "writes", WRITE_DEBOUNCE),
         "read": ("clicks", "reads", READ_DEBOUNCE),
+        **{f"ping_{k}": ("pings", f"ping_{k}", PING_DEBOUNCE) for k in PING_KINDS},
     }
 
     def _one_shot(self, name: str) -> None:
@@ -702,6 +739,11 @@ class SoundEngine:
     def disk_read(self) -> None:
         """Lighter taps — the vault was actually read."""
         self._one_shot("read")
+
+    def ping(self, kind: str) -> None:
+        """A sonar ping for a map reward. An unknown kind is silence, not an error."""
+        if kind in PING_KINDS:
+            self._one_shot(f"ping_{kind}")
 
     # -- mute -----------------------------------------------------------------
     def toggle_mute(self) -> bool:
@@ -766,6 +808,12 @@ def disk_read() -> None:
     eng = _ENGINE
     if eng is not None:
         eng.disk_read()
+
+
+def ping(kind: str) -> None:
+    eng = _ENGINE
+    if eng is not None:
+        eng.ping(kind)
 
 
 def muted() -> bool:
