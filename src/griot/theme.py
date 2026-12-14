@@ -1,6 +1,6 @@
 """Themes — the single source of truth for every colour in griot.
 
-Three named palettes share one token vocabulary. `activate()` swaps the
+Four named palettes share one token vocabulary. `activate()` swaps the
 module-level constants (BG, ACCENT, ...) that widgets read at render time,
 and `css_variables()` feeds the same values into the Textual stylesheet as
 `$bg`, `$accent`, ... so griot.tcss never carries a hex literal.
@@ -28,8 +28,11 @@ from pathlib import Path
 #   border  the seams between panes (tmux pane-border-style)
 #   outline the frame drawn around a card
 #   select  the highlighted row
+#   changed the "Griot touched this" ring on the map. Equal to `accent` in the
+#           first three themes; Abyssal needs it apart, since there accent is the
+#           teal of a thread in motion and "changed" has to read as amber.
 TOKENS = ("bg", "panel", "chrome", "chrome_text", "border", "outline", "select",
-          "text", "muted", "accent", "accent_bright", "secondary",
+          "text", "muted", "accent", "accent_bright", "secondary", "changed",
           "reactor", "reactor_core",
           "ok", "err")
 
@@ -43,6 +46,7 @@ THEMES: dict[str, dict] = {
             "border": "#1E3A5F", "outline": "#1E3A5F", "select": "#1E3A5F",
             "text": "#C7D3E8", "muted": "#8FA3C7",
             "accent": "#E3B341", "accent_bright": "#F0C75E", "secondary": "#4EC97B",
+            "changed": "#E3B341",
             "reactor": "#7FD4FF", "reactor_core": "#EAF6FF",
             "ok": "#4EC97B", "err": "#E05561",
         },
@@ -58,6 +62,7 @@ THEMES: dict[str, dict] = {
             "border": "#2A2A30", "outline": "#2A2A30", "select": "#2A2A30",
             "text": "#D8D4E0", "muted": "#7A7684",
             "accent": "#FF71CE", "accent_bright": "#FFA6E1", "secondary": "#01CDFE",
+            "changed": "#FF71CE",
             "reactor": "#01CDFE", "reactor_core": "#F2FBFF",
             "ok": "#05FFA1", "err": "#FF3864",
         },
@@ -78,6 +83,7 @@ THEMES: dict[str, dict] = {
             "border": "#000000", "outline": "#877254", "select": "#877254",
             "text": "#FFB000", "muted": "#C9922F",
             "accent": "#FFD07A", "accent_bright": "#FFF3D0", "secondary": "#E06A2C",
+            "changed": "#FFD07A",
             "reactor": "#FFC061", "reactor_core": "#FFFEF8",
             "ok": "#FFCF6B", "err": "#FF3B14",
         },
@@ -96,6 +102,27 @@ THEMES: dict[str, dict] = {
                        "cyan": "#FFC24A", "white": "#FFF3D0"},
         },
     },
+    # Deep water; only progress glows. Teal is the one light source (a thread in
+    # motion, the core, a reward) and amber the one warm signal (changed). The
+    # chrome and card fills sit barely above the water so they never compete.
+    "abyssal": {
+        "title": "Abyssal",
+        "title_case": "none",
+        "colors": {
+            "bg": "#020C10", "panel": "#05161D", "chrome": "#0E2A36",
+            "chrome_text": "#BFE9E2",
+            "border": "#000000", "outline": "#12384A", "select": "#103A47",
+            "text": "#DDF3F0", "muted": "#86A9AE",
+            "accent": "#45E6CC", "accent_bright": "#9BFFF0", "secondary": "#FFB36B",
+            "changed": "#FFB36B",
+            "reactor": "#45E6CC", "reactor_core": "#F2FFFD",
+            "ok": "#45E6CC", "err": "#FF8A9A",
+        },
+        "animation": {"style": "drift", "height": 2},
+        # An ambient hum and the map's sonar pings; no drive. Still off until
+        # `[sound] enabled = true`.
+        "sound": {"whir": True, "seek": False, "clicks": False, "ambient": "hum"},
+    },
 }
 
 DEFAULT_THEME = "vibranium-night"
@@ -106,7 +133,7 @@ ACTIVE: str = DEFAULT_THEME
 PALETTE: dict[str, str] = dict(THEMES[DEFAULT_THEME]["colors"])
 TITLE_CASE: str = "none"
 BG = PANEL = CHROME = CHROME_TEXT = BORDER = OUTLINE = SELECT = TEXT = MUTED = \
-    ACCENT = ACCENT_BRIGHT = SECONDARY = OK = ERR = ""
+    ACCENT = ACCENT_BRIGHT = SECONDARY = CHANGED = OK = ERR = ""
 
 TCSS_PATH = Path(__file__).parent / "griot.tcss"
 REPO_ROOT = Path(__file__).resolve().parents[2]

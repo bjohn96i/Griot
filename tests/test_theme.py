@@ -9,11 +9,14 @@ from griot import theme
 TOKENS = set(theme.TOKENS)
 
 
-def test_three_named_themes_exist():
-    assert set(theme.THEMES) == {"vibranium-night", "vaporwave-mono", "dataterm"}
+ALL = ["vibranium-night", "vaporwave-mono", "dataterm", "abyssal"]
 
 
-@pytest.mark.parametrize("name", ["vibranium-night", "vaporwave-mono", "dataterm"])
+def test_four_named_themes_exist():
+    assert set(theme.THEMES) == set(ALL)
+
+
+@pytest.mark.parametrize("name", ALL)
 def test_every_theme_has_every_token_as_hex(name):
     colors = theme.THEMES[name]["colors"]
     assert set(colors) == TOKENS
@@ -63,7 +66,7 @@ def _contrast(a: str, b: str) -> float:
 TEXT_TIERS = ("text", "muted", "accent", "accent_bright", "secondary", "ok", "err")
 
 
-@pytest.mark.parametrize("name", ["vibranium-night", "vaporwave-mono", "dataterm"])
+@pytest.mark.parametrize("name", ALL)
 def test_every_text_tier_clears_aa_on_the_pane_background(name):
     """The tier below body text is what a mid-tone bg kills. Guard it."""
     c = theme.THEMES[name]["colors"]
@@ -90,7 +93,7 @@ def test_vaporwave_muted_on_panel_is_a_known_pre_existing_near_miss():
     assert 4.2 <= _contrast(c["panel"], c["muted"]) < 4.5
 
 
-@pytest.mark.parametrize("name", ["vibranium-night", "vaporwave-mono", "dataterm"])
+@pytest.mark.parametrize("name", ALL)
 def test_chrome_text_is_legible_on_chrome_in_every_theme(name):
     """The whole reason the token exists: chrome is near-black in two themes and
     a mid-tone khaki in the third, so the foreground goes opposite ways."""
@@ -351,3 +354,66 @@ def test_no_hex_literals_outside_theme_module():
         source = path.read_text()
         assert not re.search(r"#[0-9A-Fa-f]{6}", source), \
             f"{path.relative_to(theme.REPO_ROOT)} carries a hex literal outside theme.py"
+
+
+# ------------------------------------------------------------------ abyssal --
+
+ABYSSAL = {
+    "bg": "#020C10", "panel": "#05161D", "chrome": "#0E2A36", "chrome_text": "#BFE9E2",
+    "border": "#000000", "outline": "#12384A", "select": "#103A47",
+    "text": "#DDF3F0", "muted": "#86A9AE",
+    "accent": "#45E6CC", "accent_bright": "#9BFFF0", "secondary": "#FFB36B",
+    "reactor": "#45E6CC", "reactor_core": "#F2FFFD",
+    "ok": "#45E6CC", "err": "#FF8A9A",
+}
+
+
+def test_abyssal_uses_the_specs_sixteen_colours_exactly():
+    c = theme.THEMES["abyssal"]["colors"]
+    assert {k: c[k] for k in ABYSSAL} == ABYSSAL
+    assert set(c) == set(ABYSSAL) | {"changed"}
+
+
+def test_the_changed_token_is_amber_in_abyssal_and_the_accent_everywhere_else():
+    assert "changed" in theme.TOKENS
+    assert theme.THEMES["abyssal"]["colors"]["changed"] == "#FFB36B"
+    for name in ("vibranium-night", "vaporwave-mono", "dataterm"):
+        c = theme.THEMES[name]["colors"]
+        assert c["changed"] == c["accent"], f"{name}: the map must look as it did"
+
+
+def test_abyssal_body_and_second_tier_text_clear_aa_on_both_surfaces():
+    c = theme.THEMES["abyssal"]["colors"]
+    for surface in ("bg", "panel"):
+        for tok in ("text", "muted"):
+            ratio = _contrast(c[surface], c[tok])
+            assert ratio >= 4.5, f"abyssal.{tok} on {surface} = {ratio:.2f}:1"
+    assert _contrast(c["chrome"], c["chrome_text"]) >= 4.5
+
+
+def test_abyssal_only_the_glow_tokens_are_bright_and_chrome_stays_deep():
+    c = theme.THEMES["abyssal"]["colors"]
+    assert _contrast(c["bg"], c["chrome"]) < 2.0       # bars sit in the water
+    assert _contrast(c["bg"], c["accent_bright"]) > 10  # the bloom is the brightest thing
+
+
+def test_abyssal_selection_and_frames_are_visible():
+    c = theme.THEMES["abyssal"]["colors"]
+    assert c["select"] != c["border"] and c["outline"] != c["border"]
+    assert c["select"] != c["panel"]
+
+
+def test_abyssal_defaults_to_drift_and_the_hum():
+    assert theme.THEMES["abyssal"]["animation"]["style"] == "drift"
+    snd = theme.THEMES["abyssal"]["sound"]
+    assert snd["ambient"] == "hum" and snd["whir"] is True
+    assert snd["clicks"] is False and snd["seek"] is False   # no drive chatter underwater
+
+
+def test_activating_abyssal_sets_the_changed_constant_and_restores():
+    theme.activate("abyssal")
+    try:
+        assert theme.CHANGED == "#FFB36B" and theme.ACCENT == "#45E6CC"
+    finally:
+        theme.activate("vibranium-night")
+    assert theme.CHANGED == theme.ACCENT

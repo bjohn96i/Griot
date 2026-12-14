@@ -175,3 +175,12 @@ def test_constellation_survives_a_tiny_pane_and_an_empty_week():
     scene.constellation([], date(2026, 12, 14), 10, 6, theme.PALETTE)
     scene.constellation([T("a", "Done", changed=datetime(2026, 12, 14, 9))],
                         date(2026, 12, 14), 1, 1, theme.PALETTE)
+
+
+def test_the_changed_ring_takes_its_colour_from_the_changed_token():
+    t = T("a", changed=datetime(2026, 12, 10, 8))
+    canvas, pts = scene.draw([t], [], 60, 24, None, TODAY)
+    palette = {**theme.PALETTE, "changed": "#123456", "accent": "#654321"}
+    out = scene.render(canvas, pts, [t], None, palette)
+    styles = " ".join(str(s.style) for s in out.spans)
+    assert "#123456" in styles and "#654321" not in styles

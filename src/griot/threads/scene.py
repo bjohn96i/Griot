@@ -23,7 +23,7 @@ from griot.threads.model import Thread, is_changed, is_open
 # Ring radii as fractions of the canvas radius: four project rings, then Loose.
 RING_FRACTIONS = (0.36, 0.52, 0.68, 0.82, 0.95)
 LOOSE = len(RING_FRACTIONS) - 1
-AMBER = 5            # level past the reactor ramp: the theme's accent
+AMBER = 5            # level past the reactor ramp: the theme's `changed` colour
 SELECTED = 4
 LABEL_MAX = 14
 LABEL_STATES = ("Moving", "Waiting")
@@ -172,7 +172,7 @@ def render(canvas: Canvas, points: list[Point], threads: list[Thread],
             continue
         level = SELECTED if p.path == selected else 3 if p.state == "Moving" else 2
         overlay.update({c: (ch, level) for c, ch in zip(cells, label)})
-    return canvas.render(ramp(palette) + [palette["accent"]], overlay)
+    return canvas.render(ramp(palette) + [palette["changed"]], overlay)
 
 
 def hit(points: list[Point], col: int, row: int, reach: float = 2.0) -> Path | None:
@@ -221,4 +221,4 @@ def constellation(threads: list[Thread], today: date, cols: int, rows: int,
                 col = centre - len(text) // 2 + j
                 if 0 <= col < canvas.cols and canvas.empty(row, col):
                     overlay[(row, col)] = (ch, 4 if d.day == today else 1)
-    return canvas.render(ramp(palette) + [palette["accent"]], overlay)
+    return canvas.render(ramp(palette) + [palette["changed"]], overlay)
