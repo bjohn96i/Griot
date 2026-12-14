@@ -1356,3 +1356,24 @@ async def test_focus_on_a_vanished_or_parked_thread_ends_cleanly(tmp_path):
             await pilot.pause()
             assert any("Bravo" in p for p in _option_prompts(pilot.app))
         assert not (tmp_path / "focus.json").exists()
+
+
+@pytest.mark.parametrize("name", ["vibranium-night", "vaporwave-mono", "dataterm", "abyssal"])
+async def test_every_app_mounts_under_every_theme(tmp_path, name):
+    from dataclasses import replace
+
+    from griot import theme
+    from griot.threads.map_app import MapApp
+    d = tmp_path / "Tasks"
+    d.mkdir()
+    (d / "Alpha.md").write_text("---\nStatus: In Progress\nPriority: 3\nChanged: 2026-12-10 08:00\n---\nb\n")
+    cfg = replace(_cfg(tmp_path), theme_name=name, map={"enabled": True},
+                  animation={"style": theme.THEMES[name]["animation"]["style"]})
+    try:
+        for app in (TasksApp(config=cfg), StatusApp(config=cfg, fetchers=_status_fetchers()),
+                    MapApp(config=cfg, store=tmp_path / "sel", opens_store=tmp_path / "o.json")):
+            async with app.run_test(size=(70, 30)) as pilot:
+                await pilot.pause(0.3)
+                assert theme.ACTIVE == name
+    finally:
+        theme.activate("vibranium-night")
