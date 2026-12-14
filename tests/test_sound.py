@@ -113,11 +113,11 @@ def test_write_wav_produces_a_real_mono_16_bit_file(tmp_path):
 
 def test_ensure_assets_writes_both_and_is_idempotent(tmp_path):
     a = sound.ensure_assets(tmp_path, whir_seconds=0.5)
-    assert set(a) == {"whir", "seek", "clicks", "writes", "reads",
+    assert set(a) == {"whir", "seek", "hum", "clicks", "writes", "reads",
                       *(f"ping_{k}" for k in sound.PING_KINDS)}
     for family in ("clicks", "writes", "reads"):
         assert len(a[family]) == sound.CLICK_VARIANTS, family
-    everything = [a["whir"], a["seek"], *a["clicks"], *a["writes"], *a["reads"],
+    everything = [a["whir"], a["seek"], a["hum"], *a["clicks"], *a["writes"], *a["reads"],
                   *(a[f"ping_{k}"] for k in sound.PING_KINDS)]
     assert all(p.exists() and p.stat().st_size > 44 for p in everything)
     stamps = {p: p.stat().st_mtime_ns for p in everything}
@@ -211,6 +211,7 @@ def _assets(tmp_path):
             "clicks": [tmp_path / f"click{i}.wav" for i in (1, 2, 3)],
             "writes": [tmp_path / f"write{i}.wav" for i in (1, 2, 3)],
             "reads": [tmp_path / f"read{i}.wav" for i in (1, 2, 3)],
+            "hum": tmp_path / "hum.wav",
             **{f"ping_{k}": tmp_path / f"ping-{k}.wav" for k in sound.PING_KINDS}}
 
 
@@ -929,3 +930,45 @@ def test_unknown_ping_kind_or_no_engine_never_raises(tmp_path):
     sound.shutdown()
     sound.ping("single")
     assert sound.engine() is None
+
+
+# -------------------------------------------------------------------- hum ----
+
+def test_hum_is_a_whole_loop_with_its_energy_down_low():
+    xs = sound.hum_samples(2.0)
+    assert len(xs) == sound.loop_frames(2.0)
+    rate = sound.SAMPLE_RATE
+    assert _goertzel(xs, 55.0, rate) > 20 * _goertzel(xs, 1000.0, rate)
+
+
+def test_hum_is_soft_and_wraps_without_a_click():
+    xs = sound.hum_samples(2.0)
+    peak = max(abs(x) for x in xs)
+    assert 8000 < peak <= 0.55 * 32767
+    assert abs(xs[-1] - xs[0]) < 0.05 * peak, "the loop point would click"
+
+
+def test_ambient_defaults_to_the_drive_and_accepts_the_hum():
+    assert sound.resolve({}, {})["ambient"] == "whir"
+    assert sound.resolve({}, {"ambient": "hum"})["ambient"] == "hum"
+    with pytest.raises(ValueError, match="ambient"):
+        sound.resolve({}, {"ambient": "waves"})
+
+
+def test_the_theme_can_choose_the_hum_and_the_user_can_override_it():
+    from griot import theme
+    cfg = sound.resolve(theme.default_sound("abyssal"), {})
+    assert cfg["ambient"] == "hum" and cfg["clicks"] is False and cfg["enabled"] is False
+    assert sound.resolve(theme.default_sound("abyssal"), {"ambient": "whir"})["ambient"] == "whir"
+
+
+def test_the_engine_plays_the_hum_when_asked_and_the_whir_otherwise(tmp_path):
+    for ambient, expected in (("hum", "hum.wav"), ("whir", "whir.wav")):
+        pl = FakePlayer()
+        eng = _engine(tmp_path, pl, whir=True, seek=False, clicks=False, ambient=ambient)
+        eng.start()
+        try:
+            assert _wait(lambda: bool(pl.names())), ambient
+            assert pl.names()[0] == expected
+        finally:
+            eng.stop()

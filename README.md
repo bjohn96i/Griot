@@ -36,11 +36,13 @@ The right pane's lower half is three sections (scrollable):
   cost, and `ccusage`'s dollar figure is list-price × tokens (wildly higher than a
   subscription's actual spend), so this widget reports volume instead.
 
-Three themes ship. Two sit on true black so the panes blend into your terminal and
+Four themes ship. Two sit on true black so the panes blend into your terminal and
 Claude Code: **Vibranium Night** (default; dark-navy panels, gold accents) and
 **Vaporwave Mono** (grayscale with a hot-pink accent). **Dataterm** deliberately does
 not — it is an amber-phosphor screen set in beige case plastic, with black seams
-between the panes, and it can whir like a hard drive. See *Themes & animation* below.
+between the panes, and it can whir like a hard drive. **Abyssal** is deep water where only
+progress glows: teal for a thread in motion, amber for what changed, plankton drifting up the
+heartbeat, and an optional low hum. See *Themes & animation* below.
 Pane widths are configurable under `[layout]` in the config (defaults 20 / 64 / 16).
 
 ## Requirements
@@ -186,7 +188,7 @@ re-attaches to the already-running session, which still shows the old build.
 - `griot` builds a three-pane tmux session (tasks · Claude tabs · status), or re-attaches if it's already running; `griot restart` tears down and rebuilds after code/config changes.
 - Detach/reattach survives closing the terminal (`ctrl-b d` to detach).
 - Pane widths configurable (`[layout]`), and reliably applied at the real terminal size on every attach.
-- Three themes (`[theme]`), shared by the Textual apps and the outer tmux borders; each with its own default heartbeat animation and its own idea of whether the machine should be audible.
+- Four themes (`[theme]`), shared by the Textual apps and the outer tmux borders; each with its own default heartbeat animation and its own idea of whether the machine should be audible.
 
 **Left pane — tasks**
 - Task notes scanned from `tasks_dir` (non-recursive), shown as **two-line cards grouped under status headers**: full title + `priority · heat bar · age`.
@@ -250,7 +252,7 @@ Pick a theme in `~/.config/griot/config.toml`, then `griot restart`:
 
 ```toml
 [theme]
-name = "vaporwave-mono"     # vibranium-night | vaporwave-mono | dataterm
+name = "vaporwave-mono"     # vibranium-night | vaporwave-mono | dataterm | abyssal
 # [theme.colors]            # optional per-token overrides (hex)
 # accent = "#FF71CE"
 ```
@@ -259,6 +261,7 @@ name = "vaporwave-mono"     # vibranium-night | vaporwave-mono | dataterm
 |---|---|---|
 | `vibranium-night` | navy panels, gold accents | `beads` — the kimoyo pulse |
 | `vaporwave-mono` | grayscale, hot pink `#FF71CE`, cyan flashes | `scope` — a sine wave scrolling across a braille oscilloscope, phosphor trail |
+| `abyssal` | deep water `#020C10`/`#05161D`, teal lume `#45E6CC` for what is moving, amber `#FFB36B` for what changed; only those glow | `drift` — braille plankton rising slowly; swirls and brightens for ~10 s on a state change |
 | `dataterm` | amber phosphor `#FFB000` on warm-brown `#140F08`/`#1E1710`, khaki `#877254` chrome and card frames, black seams, `UPPERCASE` titles | `glyphs` — a hex data stream with travelling packets |
 
 Colour tokens, by the surface each one paints:
@@ -275,6 +278,7 @@ Colour tokens, by the surface each one paints:
 | `text` `muted` | body text and the tier below it (stale rows, dim animation cells) |
 | `accent` `accent_bright` | titles, and the animation's bright cells |
 | `secondary` `ok` `err` | status colours |
+| `changed` | the map's "Griot touched this" ring. The same as `accent` in the first three themes; amber in Abyssal, where `accent` is teal |
 
 `border` / `outline` / `select` were one token until Dataterm needed them apart: it
 wants black seams between panes, but a black card frame or selection band on a dark
@@ -292,12 +296,13 @@ The heartbeat is configurable independently of the theme:
 
 ```toml
 [animation]
-style = "bars"      # beads | scope | bars | glyphs
+style = "bars"      # beads | scope | bars | glyphs | drift
 speed = 0.10        # seconds per tick
 height = 2          # rows
 # scope:  wavelength = 12  amplitude = 1.0  trail = true
 # bars:   bar_width = 1  gap = 1  wavelength = 8  amplitude = 1.0
 # glyphs: glyph_set = "mixed" (katakana | blocks | hex | mixed)
+# drift:  seed = 0   (plankton positions; same seed, same water)
 #         mutation_rate = 0.08  packets = 2  packet_length = 5  seed = 0
 ```
 
@@ -319,7 +324,13 @@ clicks        = true   # the actuator family: idle tick, write burst, read tap
 click_min     = 4.0    # idle tick interval, randomised in [min, max] seconds
 click_max     = 20.0
 one_shot_gain = 1.8    # transients play at volume x gain, clamped to 1.0
+pings         = true   # sonar pings when the map rewards a step, unblock, finish, set-down
+ambient       = "whir" # which loop plays under `whir`: "whir" (the drive) or "hum"
 ```
+
+Abyssal asks for the hum (`ambient = "hum"`, a soft 55 Hz drone that breathes) and the
+pings, with no drive chatter (`clicks = false`, `seek = false`). It is still off until you
+set `enabled = true`. The pings play from the map window, on any theme.
 
 `m` in the status pane mutes and unmutes it live, and the footer docked at the bottom
 of that pane always shows which state you are in. macOS only; elsewhere every call is a

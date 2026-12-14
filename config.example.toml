@@ -23,10 +23,11 @@ longitude = 0.0   # set me — decimal degrees, E positive / W negative (e.g. -8
 # "tunnel status"  = "your-tunnel-cmd --status"
 # "reconnect vpn"  = "scutil --nc start 'Corp VPN'"
 
-# Theme: vibranium-night (default) | vaporwave-mono | dataterm.
+# Theme: vibranium-night (default) | vaporwave-mono | dataterm | abyssal.
 # Each theme carries its own default heartbeat animation; [animation] overrides it.
 # dataterm is an amber screen in a khaki case with black seams, and the only theme
-# that asks for the hard-drive whir (see [sound]).
+# that asks for the hard-drive whir (see [sound]). abyssal is deep water where only
+# progress glows; it asks for the `drift` heartbeat and an optional ambient hum.
 # Warp users: `uv run griot-theme --warp --write` drops a matching theme into
 # ~/.warp/themes, then pick it in Warp settings. Fonts are a terminal setting;
 # Space Mono suits vaporwave-mono, Monaspace Krypton suits dataterm.
@@ -35,14 +36,14 @@ name = "vibranium-night"
 # [theme.colors]          # optional per-token overrides, hex only
 # accent = "#FF71CE"      # tokens: bg panel chrome chrome_text border outline
 #                         #         select text muted accent accent_bright
-#                         #         secondary ok err
+#                         #         secondary changed ok err
 # bg = pane background, panel = card fill (carries body text), chrome = filled
 # bars, chrome_text = text on those bars, border = seams between panes,
-# outline = card frames, select = current row.
+# outline = card frames, select = current row, changed = the map's changed ring.
 # Avoid mid-tones for bg and panel — they cannot carry a dim text tier.
 
 [animation]
-# style = "scope"         # beads | scope | bars | glyphs
+# style = "scope"         # beads | scope | bars | glyphs | drift
 # speed = 0.12            # seconds per tick
 # height = 2              # rows (scope/bars/glyphs)
 # width = 0               # cells; 0 = fit the pane
@@ -63,6 +64,7 @@ name = "vibranium-night"
 # clicks = true         # actuator family: idle tick, write burst, read tap
 # click_min = 4.0       # idle tick interval, randomised in [min, max] seconds
 # click_max = 20.0      # push this to 3600 for writes/reads but no idle ticking
+# ambient = "whir"      # "whir" (the drive) or "hum" (Abyssal's soft drone) under `whir`
 # pings = true         # sonar pings when the map rewards a step, unblock, finish or
 #                       # set-down (needs enabled = true; plays from the map window)
 # one_shot_gain = 1.8   # transients play at volume x gain (clamped to 1.0). A

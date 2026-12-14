@@ -68,6 +68,7 @@ DEFAULTS: dict[str, object] = {
     "enabled": False,       # opt-in: this is a thing you choose to hear
     "volume": 0.15,
     "pings": True,          # sonar pings for map rewards; still silent unless enabled
+    "ambient": "whir",      # which loop plays under `whir`: the drive, or Abyssal's "hum"
     "whir": True,
     "seek": True,
     "clicks": True,
@@ -91,6 +92,8 @@ def resolve(theme_default: dict, user: dict) -> dict:
     cfg["volume"] = vol
     for flag in ("enabled", "whir", "seek", "clicks", "pings"):
         cfg[flag] = bool(cfg[flag])
+    if cfg["ambient"] not in ("whir", "hum"):
+        raise ValueError(f"ambient: expected 'whir' or 'hum', got {cfg['ambient']!r}")
     lo, hi = float(cfg["click_min"]), float(cfg["click_max"])
     if lo <= 0 or hi < lo:
         raise ValueError(f"click_min/click_max: need 0 < min <= max, got {lo} / {hi}")
@@ -169,6 +172,21 @@ def whir_samples(seconds: float = WHIR_SECONDS, rate: int = SAMPLE_RATE,
         bed[i] = air[i] * t + air[n + i] * (1.0 - t)
 
     return _to_int16([tone[i] + 0.38 * bed[i] for i in range(n)])
+
+
+def hum_samples(seconds: float = WHIR_SECONDS, rate: int = SAMPLE_RATE) -> list[int]:
+    """Abyssal's ambient bed: a soft 55 Hz drone with a fifth and an octave above
+    it, breathing slowly. Every partial and the breath are a whole number of cycles
+    in the loop, so it wraps without a click. No noise: deep water is quiet."""
+    n = loop_frames(seconds, rate)
+    root = max(1, round(55.0 * n / rate))            # cycles per loop
+    fifth, octave = round(root * 1.5), root * 2
+    breath = max(1, round(0.1 * n / rate))
+    tau = 2 * math.pi / n
+    xs = [(math.sin(tau * root * i) + 0.45 * math.sin(tau * fifth * i)
+           + 0.2 * math.sin(tau * octave * i)) * (0.75 + 0.25 * math.sin(tau * breath * i))
+          for i in range(n)]
+    return _to_int16(xs, peak=0.5)
 
 
 def seek_samples(rate: int = SAMPLE_RATE, seed: int = 0) -> list[int]:
@@ -337,6 +355,7 @@ def ensure_assets(directory: Path | str | None = None,
     d = Path(directory) if directory is not None else CACHE_DIR
     v = SYNTH_VERSION
     singles = {"whir": (d / f"whir-{v}.wav", lambda: whir_samples(whir_seconds, rate)),
+               "hum": (d / f"hum-{v}.wav", lambda: hum_samples(whir_seconds, rate)),
                "seek": (d / f"seek-{v}.wav", lambda: seek_samples(rate))}
     families = {"clicks": ("click", click_samples), "writes": ("write", write_samples),
                 "reads": ("read", read_samples)}
@@ -608,12 +627,16 @@ class SoundEngine:
         else:
             threading.Thread(target=fn, name=PREP_THREAD_NAME, daemon=True).start()
 
+    def _bed(self, paths: dict) -> Path:
+        """The ambient loop: the drive's whir, or Abyssal's hum."""
+        return paths.get("hum", paths["whir"]) if self.cfg.get("ambient") == "hum" else paths["whir"]
+
     def _begin_loop(self) -> None:
         try:
             paths = self._paths()
             if self._stop.is_set():
                 return
-            handle = self._player.play(paths["whir"], self.volume, loop=True)
+            handle = self._player.play(self._bed(paths), self.volume, loop=True)
             with self._lock:
                 if self._stop.is_set():
                     self._kill(handle)
@@ -631,7 +654,7 @@ class SoundEngine:
             self.click()
 
     def _spin(self) -> None:
-        path = self._paths()["whir"]
+        path = self._bed(self._paths())
         fails = 0
         while not self._stop.is_set():
             began = time.monotonic()
