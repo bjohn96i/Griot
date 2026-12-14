@@ -6,6 +6,7 @@ is no kind for a step going backwards, a thread going stale, or a missed day.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 from griot.threads.model import Thread
@@ -16,6 +17,7 @@ TOAST = {
     "finish": "Finished",
     "settle": "Set down",
 }
+PING = {"step": "single", "unblock": "double", "finish": "rising", "settle": "soft"}
 _OPEN = ("Moving", "Waiting")
 
 
@@ -48,3 +50,40 @@ def diff(prev: list[Thread], cur: list[Thread]) -> list[Reward]:
         if kind:
             out.append(Reward(kind, t.note.path, t.note.title))
     return out
+
+
+# ----------------------------------------------------------------- the week --
+
+@dataclass
+class Day:
+    day: date
+    steps: int
+    finished: list[str]
+
+
+def week_start(today: date) -> date:
+    return today - timedelta(days=today.weekday())
+
+
+def _finished_on(t: Thread) -> date | None:
+    """A thread's finish day: its `Changed` (wrap sets it), else its latest step."""
+    if t.changed:
+        return t.changed.date()
+    done = [s.done_at for s in t.steps if s.done and s.done_at]
+    return max(done).date() if done else None
+
+
+def week(threads: list[Thread], today: date) -> list[Day]:
+    """Monday to Sunday of the week containing `today`, read fresh from the
+    threads each time. Nothing is stored, so nothing can become a streak."""
+    days = [Day(week_start(today) + timedelta(days=i), 0, []) for i in range(7)]
+    index = {d.day: d for d in days}
+    for t in threads:
+        for s in t.steps:
+            if s.done and s.done_at and s.done_at.date() in index:
+                index[s.done_at.date()].steps += 1
+        if t.state == "Done":
+            when = _finished_on(t)
+            if when in index:
+                index[when].finished.append(t.note.title)
+    return days

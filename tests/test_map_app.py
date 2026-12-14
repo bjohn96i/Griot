@@ -97,3 +97,106 @@ async def test_enter_shows_the_card_and_q_quits(tmp_path):
         await pilot.press("enter")
         assert "do the thing" in app.query_one("#map-card").render().plain
         await pilot.press("q")
+
+
+# ------------------------------------------------------------------ rewards --
+
+STEPS_OPEN = "Steps:\n  - name: one\n    done: false\n  - name: two\n    done: false\n"
+STEPS_ONE = "Steps:\n  - name: one\n    done: true\n    done_at: 2026-12-14 09:00\n  - name: two\n    done: false\n"
+
+
+def _watch(app, monkeypatch):
+    from griot.threads import map_app
+    toasts, pings = [], []
+    monkeypatch.setattr(app, "notify", lambda msg, **k: toasts.append(msg))
+    monkeypatch.setattr(map_app.sound, "ping", pings.append)
+    return toasts, pings
+
+
+async def test_first_load_rewards_nothing(tmp_path, monkeypatch):
+    _note(tmp_path, "Alpha", STEPS_ONE)
+    app = _app(tmp_path)
+    toasts, pings = _watch(app, monkeypatch)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        assert toasts == [] and pings == [] and app.effects == []
+
+
+async def test_a_step_done_on_disk_gives_a_toast_a_ping_and_an_effect(tmp_path, monkeypatch):
+    note = _note(tmp_path, "Alpha", STEPS_OPEN)
+    app = _app(tmp_path)
+    toasts, pings = _watch(app, monkeypatch)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        note.write_text(note.read_text().replace(STEPS_OPEN, STEPS_ONE))
+        app._poll()
+        await pilot.pause()
+        assert toasts == ["Step done · Alpha"]
+        assert pings == ["single"]
+        assert [e.kind for e in app.effects] == ["step"]
+
+
+async def test_the_effect_timer_stops_itself(tmp_path, monkeypatch):
+    note = _note(tmp_path, "Alpha", STEPS_OPEN)
+    app = _app(tmp_path)
+    _watch(app, monkeypatch)
+    clock = [100.0]
+    app._clock = lambda: clock[0]
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        note.write_text(note.read_text().replace(STEPS_OPEN, STEPS_ONE))
+        app._poll()
+        await pilot.pause()
+        assert app._fx_timer is not None
+        clock[0] += scene.DURATION + 0.1
+        app._tick_fx()
+        assert app.effects == [] and app._fx_timer is None
+
+
+async def test_finishing_a_thread_rises(tmp_path, monkeypatch):
+    note = _note(tmp_path, "Alpha")
+    app = _app(tmp_path)
+    toasts, pings = _watch(app, monkeypatch)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        note.write_text(note.read_text().replace("In Progress", "Done"))
+        app._poll()
+        await pilot.pause()
+        assert toasts == ["Finished · Alpha"] and pings == ["rising"]
+
+
+async def test_editing_a_thread_without_progress_rewards_nothing(tmp_path, monkeypatch):
+    note = _note(tmp_path, "Alpha", "Next: first\n")
+    app = _app(tmp_path)
+    toasts, pings = _watch(app, monkeypatch)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        note.write_text(note.read_text().replace("first", "second thing"))
+        app._poll()
+        await pilot.pause()
+        assert toasts == [] and pings == [] and app.effects == []
+
+
+async def test_w_shows_the_week_and_escape_returns(tmp_path):
+    _note(tmp_path, "Alpha", STEPS_ONE)
+    app = _app(tmp_path)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await pilot.pause()
+        await pilot.press("w")
+        await pilot.pause()
+        shown = app.query_one("#map").render().plain
+        assert app.view == "week"
+        assert "Sun" in shown or "SUN" in shown
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.view == "map"
+
+
+async def test_sound_engine_only_exists_when_sound_is_enabled(tmp_path):
+    from griot import sound
+    _note(tmp_path, "Alpha")
+    sound.shutdown()
+    app = _app(tmp_path)
+    async with app.run_test(size=(60, 30)) as pilot:
+        await pilot.pause()
+        assert sound.engine() is None      # nothing installed, nothing written for the hook

@@ -63,6 +63,8 @@ name = "vibranium-night"
 # clicks = true         # actuator family: idle tick, write burst, read tap
 # click_min = 4.0       # idle tick interval, randomised in [min, max] seconds
 # click_max = 20.0      # push this to 3600 for writes/reads but no idle ticking
+# pings = true         # sonar pings when the map rewards a step, unblock, finish or
+#                       # set-down (needs enabled = true; plays from the map window)
 # one_shot_gain = 1.8   # transients play at volume x gain (clamped to 1.0). A
 #                       # click is 0.32x the whir's RMS at equal volume, so a
 #                       # lone tick under the loop is otherwise inaudible.

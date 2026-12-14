@@ -17,6 +17,7 @@ from rich.text import Text
 
 from griot.brain.braille import Canvas
 from griot.brain.reactor import TWO_PI, _draw_arc, _draw_disc, _draw_ring, angle_of, ramp
+from griot.threads import rewards
 from griot.threads.model import Thread, is_changed, is_open
 
 # Ring radii as fractions of the canvas radius: four project rings, then Loose.
@@ -26,6 +27,7 @@ AMBER = 5            # level past the reactor ramp: the theme's accent
 SELECTED = 4
 LABEL_MAX = 14
 LABEL_STATES = ("Moving", "Waiting")
+DURATION = 1.5          # seconds a reward effect lives
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,37 @@ class Point:
     y: float
     state: str
     changed: bool
+
+
+@dataclass(frozen=True)
+class Effect:
+    """A reward burst at the place the thread was drawn when it happened, so a
+    finished thread (no longer a point) still has somewhere to fly from."""
+    kind: str
+    path: Path
+    x: float
+    y: float
+    born: float
+
+
+def _draw_effects(canvas: Canvas, cx: float, cy: float, effects, now: float) -> None:
+    for e in effects:
+        f = (now - e.born) / DURATION
+        if not 0.0 <= f < 1.0:
+            continue
+        if e.kind == "step":                                    # pulse, and a line of light to the core
+            _ring_dots(canvas, e.x, e.y, 1.5 + 6.0 * f, 3 if f < 0.6 else 2, 24)
+            _draw_arc(canvas, cx, cy, e.x, e.y, cx, cy, f, 3)
+        elif e.kind == "unblock":                               # the dashed ring snaps solid, with a flash
+            _ring_dots(canvas, e.x, e.y, 2.5, 4, 24)
+            if f < 0.5:
+                _ring_dots(canvas, e.x, e.y, 2.5 + 10.0 * f, 3, 28)
+        elif e.kind == "finish":                                # the point flies into the core
+            _draw_arc(canvas, cx, cy, e.x, e.y, cx, cy, f, 2)
+            _draw_disc(canvas, e.x + (cx - e.x) * f, e.y + (cy - e.y) * f, 1.5 - 0.8 * f, 4)
+        elif e.kind == "settle":                                # dims and shimmers once
+            _draw_disc(canvas, e.x, e.y, 0.8, 1)
+            _ring_dots(canvas, e.x, e.y, 2.0 + 3.0 * f, 2 if int(f * 6) % 2 == 0 else 1, 16)
 
 
 def _geometry(width: float, height: float) -> tuple[float, float, float]:
@@ -91,7 +124,8 @@ def _draw_point(canvas: Canvas, cx: float, cy: float, p: Point, selected: bool, 
 
 def draw(threads: list[Thread], ring_projects: list[Path], cols: int, rows: int,
          selected: Path | None, today: date,
-         seen: Callable[[Path], datetime | None] | None = None) -> tuple[Canvas, list[Point]]:
+         seen: Callable[[Path], datetime | None] | None = None,
+         effects=(), now: float = 0.0) -> tuple[Canvas, list[Point]]:
     canvas = Canvas(cols, rows)
     cx, cy, radius = _geometry(canvas.width, canvas.height)
     points = layout(threads, ring_projects, canvas.width, canvas.height, seen)
@@ -101,7 +135,9 @@ def draw(threads: list[Thread], ring_projects: list[Path], cols: int, rows: int,
         _ring_dots(canvas, cx, cy, radius * RING_FRACTIONS[ring], 1, 72, every=3)
     housing = radius * 0.2
     _draw_ring(canvas, cx, cy, housing, 1, 0.0, 36)
-    _draw_disc(canvas, cx, cy, radius * 0.12, core_level(today_steps(threads, today)))
+    lift = any(e.kind == "step" and 0.0 <= now - e.born < DURATION for e in effects)
+    _draw_disc(canvas, cx, cy, radius * 0.12,
+               min(SELECTED, core_level(today_steps(threads, today)) + lift))
 
     at = {p.path: p for p in points}
     for t in threads:                                           # Waiting On links
@@ -110,6 +146,7 @@ def draw(threads: list[Thread], ring_projects: list[Path], cols: int, rows: int,
             _draw_arc(canvas, cx, cy, a.x, a.y, b.x, b.y, 1.0, 2)
     for p in points:
         _draw_point(canvas, cx, cy, p, p.path == selected, housing)
+    _draw_effects(canvas, cx, cy, effects, now)
     return canvas, points
 
 
@@ -145,3 +182,43 @@ def hit(points: list[Point], col: int, row: int, reach: float = 2.0) -> Path | N
         if d <= best_d:
             best, best_d = p.path, d
     return best
+
+
+def _line(canvas: Canvas, x0: float, y0: float, x1: float, y1: float, level: int) -> None:
+    n = max(1, int(max(abs(x1 - x0), abs(y1 - y0))))
+    for i in range(n + 1):
+        canvas.plot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, level)
+
+
+def constellation(threads: list[Thread], today: date, cols: int, rows: int,
+                  palette: dict[str, str]) -> Text:
+    """This week, Monday to Sunday: a dot per step done, a bright star per
+    thread finished, stars joined in time order. Today's column is the loud one."""
+    days = rewards.week(threads, today)
+    canvas = Canvas(cols, rows)
+    base = canvas.height - 8                      # the bottom two rows are for labels
+    slot = canvas.width / 7.0
+    stars: list[tuple[float, float]] = []
+    for i, d in enumerate(days):
+        x = slot * (i + 0.5)
+        for k in range(d.steps):
+            canvas.plot(x, base - 4.0 * k, 3 if d.day == today else 2)
+            canvas.plot(x + 1, base - 4.0 * k, 3 if d.day == today else 2)
+        top = base - 4.0 * d.steps - 6.0
+        for j, _ in enumerate(d.finished):
+            sy = max(2.0, top - 6.0 * j)
+            _draw_disc(canvas, x, sy, 1.8, 4)
+            stars.append((x, sy))
+    for a, b in zip(stars, stars[1:]):
+        _line(canvas, a[0], a[1], b[0], b[1], 1)
+    overlay: dict[tuple[int, int], tuple[str, int]] = {}
+    for i, d in enumerate(days):
+        name = d.day.strftime("%a")
+        name = name.upper() if d.day == today else name
+        centre = int(slot * (i + 0.5)) // 2
+        for row, text in ((canvas.rows - 1, name), (canvas.rows - 2, str(d.steps) if d.steps else "")):
+            for j, ch in enumerate(text):
+                col = centre - len(text) // 2 + j
+                if 0 <= col < canvas.cols and canvas.empty(row, col):
+                    overlay[(row, col)] = (ch, 4 if d.day == today else 1)
+    return canvas.render(ramp(palette) + [palette["accent"]], overlay)

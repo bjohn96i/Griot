@@ -99,3 +99,79 @@ def test_changed_thread_is_flagged_until_seen():
     t = T("a", changed=datetime(2026, 12, 10, 8))
     assert scene.layout([t], [], 86, 88)[0].changed is True
     assert scene.layout([t], [], 86, 88, seen=lambda p: datetime(2026, 12, 10, 9))[0].changed is False
+
+
+# ------------------------------------------------------------------ rewards --
+
+def snap(canvas):
+    return ([list(r) for r in canvas._bits], [list(r) for r in canvas._level])
+
+
+def _base(ts, effects=(), now=0.0, today=TODAY):
+    return scene.draw(ts, [PROJ_A], 60, 24, None, today, effects=effects, now=now)
+
+
+def _fx(kind, p, born=0.0):
+    return scene.Effect(kind, p.path, p.x, p.y, born)
+
+
+def test_no_effects_draws_exactly_as_before():
+    ts = [T("a", project=PROJ_A), T("b", "Waiting")]
+    plain, _ = scene.draw(ts, [PROJ_A], 60, 24, None, TODAY)
+    assert snap(_base(ts)[0]) == snap(plain)
+
+
+def test_each_effect_kind_changes_the_canvas_while_live_and_not_after():
+    ts = [T("a", project=PROJ_A), T("b", "Waiting")]
+    plain, pts = _base(ts)
+    p = pts[0]
+    for kind in ("step", "unblock", "finish", "settle"):
+        live, _ = _base(ts, (_fx(kind, p),), now=0.4)
+        assert snap(live) != snap(plain), kind
+        gone, _ = _base(ts, (_fx(kind, p),), now=scene.DURATION + 0.01)
+        assert snap(gone) == snap(plain), kind
+
+
+def test_a_finish_effect_draws_for_a_thread_that_is_no_longer_a_point():
+    ts = [T("a", project=PROJ_A)]
+    plain, pts = _base(ts)
+    done = [T("a", "Done", project=PROJ_A)]
+    flying, _ = _base(done, (_fx("finish", pts[0]),), now=0.3)
+    assert snap(flying) != snap(_base(done)[0])
+
+
+def test_a_step_effect_lifts_the_core_one_level():
+    ts = [T("a", project=PROJ_A)]
+    plain, pts = _base(ts)
+    live, _ = _base(ts, (_fx("step", pts[0]),), now=0.2)
+    cx, cy = plain.width // 2, plain.height // 2
+    col, row = cx // 2, cy // 4
+    assert live._level[row][col] > plain._level[row][col]
+
+
+def test_effects_never_raise_on_a_tiny_canvas():
+    ts = [T("a"), T("b", "Waiting")]
+    canvas, pts = scene.draw(ts, [], 10, 6, None, TODAY)
+    for kind in ("step", "unblock", "finish", "settle"):
+        scene.draw(ts, [], 10, 6, None, TODAY, effects=(_fx(kind, pts[0]),), now=0.7)
+
+
+def test_the_core_is_dim_again_the_day_after():
+    s = (Step("x", True, datetime(2026, 12, 10, 8)), Step("y", True, datetime(2026, 12, 10, 9)))
+    ts = [T("a", steps=s)]
+    lit = scene.core_level(scene.today_steps(ts, date(2026, 12, 10)))
+    midnight = scene.core_level(scene.today_steps(ts, date(2026, 12, 11)))
+    assert midnight == scene.core_level(0) < lit
+
+
+def test_constellation_draws_labels_with_today_marked():
+    s = (Step("x", True, datetime(2026, 12, 14, 8)),)
+    ts = [T("a", steps=s), T("b", "Done", changed=datetime(2026, 12, 15, 9))]
+    out = scene.constellation(ts, date(2026, 12, 14), 70, 14, theme.PALETTE).plain
+    assert "MON" in out and "Tue" in out and "Sun" in out
+
+
+def test_constellation_survives_a_tiny_pane_and_an_empty_week():
+    scene.constellation([], date(2026, 12, 14), 10, 6, theme.PALETTE)
+    scene.constellation([T("a", "Done", changed=datetime(2026, 12, 14, 9))],
+                        date(2026, 12, 14), 1, 1, theme.PALETTE)

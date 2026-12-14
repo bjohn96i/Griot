@@ -73,3 +73,41 @@ def test_empty_previous_load_rewards_nothing():
 
 def test_every_kind_has_a_toast():
     assert set(rewards.TOAST) == {"step", "unblock", "finish", "settle"}
+
+
+# ----------------------------------------------------------------- the week --
+
+MON = date(2026, 12, 14)
+
+
+def at(day: int, hour=9) -> datetime:
+    return datetime(2026, 12, day, hour)
+
+
+def test_week_starts_on_monday():
+    assert rewards.week_start(date(2026, 12, 14)) == MON           # a Monday
+    assert rewards.week_start(date(2026, 12, 16)) == MON           # Wednesday
+    assert rewards.week_start(date(2026, 12, 20)) == MON           # Sunday
+    assert rewards.week_start(date(2026, 12, 13)) == date(2026, 12, 7)
+
+
+def test_week_counts_steps_on_the_day_they_were_done():
+    s = (Step("a", True, at(14)), Step("b", True, at(14, 15)), Step("c", True, at(16)),
+         Step("d", False), Step("e", True, None))
+    days = rewards.week([T("a", steps=s)], date(2026, 12, 16))
+    assert [d.steps for d in days] == [2, 0, 1, 0, 0, 0, 0]
+    assert [d.day for d in days] == [MON.replace(day=14 + i) for i in range(7)]
+
+
+def test_last_weeks_steps_are_not_in_this_week():
+    s = (Step("a", True, at(13)), Step("b", True, at(21)))
+    assert [d.steps for d in rewards.week([T("a", steps=s)], date(2026, 12, 16))] == [0] * 7
+
+
+def test_a_finished_thread_lands_on_its_changed_day_else_its_last_step():
+    by_changed = T("a", "Done", changed=at(15))
+    by_step = T("b", "Done", steps=(Step("s", True, at(17)),))
+    neither = T("c", "Done")
+    open_one = T("d", "Moving", changed=at(15))
+    days = rewards.week([by_changed, by_step, neither, open_one], date(2026, 12, 18))
+    assert [d.finished for d in days] == [[], ["a"], [], ["b"], [], [], []]
