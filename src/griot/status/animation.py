@@ -1,4 +1,4 @@
-"""Griot's heartbeat, four ways: beads, scope, bars, glyphs.
+"""Griot's heartbeat, five ways: beads, scope, bars, glyphs, drift.
 
 Every style is pure frame math — `*_frame(tick, width, height, ...)` returns a
 list of rows, each a list of `(char, level)` cells — plus one thin Textual
@@ -18,7 +18,7 @@ from textual.widgets import Static
 
 from griot import sound, theme
 
-STYLES = ("beads", "scope", "bars", "glyphs")
+STYLES = ("beads", "scope", "bars", "glyphs", "drift")
 EXCITE_SECONDS = 10.0
 
 DEFAULTS: dict[str, object] = {
@@ -230,6 +230,40 @@ class GlyphStream:
                 for r in range(self.height)]
 
 
+# ---------------------------------------------------------------- drift ----
+
+def drift_particles(tick: int, subcols: int, rows: int, excited: bool = False,
+                    seed: int = 0) -> list[tuple[float, float, int]]:
+    """Plankton as (x, y, level), in braille sub-columns and dot-rows (y grows
+    downward). Each one rises at its own slow speed and sways; excited, they
+    swirl four times as wide and a third of them light up. A pure function of
+    the tick: the widget makes them rise faster by advancing the tick faster."""
+    rng = random.Random(seed)
+    swirl = 2.5 if excited else 0.6
+    out = []
+    for _ in range(max(2, subcols * rows // 16)):
+        x0, y0 = rng.uniform(0, subcols), rng.uniform(0, rows)
+        speed, phase, glow = rng.uniform(0.05, 0.15), rng.uniform(0, 2 * math.pi), rng.random()
+        level = (3 if glow < 0.35 else 2) if excited else (2 if glow < 0.25 else 1)
+        out.append(((x0 + swirl * math.sin(0.25 * tick + phase)) % subcols,
+                    (y0 - speed * tick) % rows, level))
+    return out
+
+
+def drift_frame(tick: int, width: int, height: int = 2, excited: bool = False,
+                seed: int = 0, **_) -> Frame:
+    """Braille plankton rising slowly through the pane (the Abyssal heartbeat)."""
+    rows, subcols = height * 4, width * 2
+    bits = [[0] * width for _ in range(height)]
+    level = [[0] * width for _ in range(height)]
+    for x, y, lvl in drift_particles(tick, subcols, rows, excited, seed):
+        xi, yi = min(int(x), subcols - 1), min(int(y), rows - 1)
+        r, c = yi // 4, xi // 2
+        bits[r][c] |= _BRAILLE_BIT[(xi % 2, yi % 4)]
+        level[r][c] = max(level[r][c], lvl)
+    return [[(chr(0x2800 + bits[r][c]), level[r][c]) for c in range(width)] for r in range(height)]
+
+
 # --------------------------------------------------------------- render ----
 
 def _style(level: int) -> str:
@@ -290,6 +324,9 @@ class Animation(Static):
             self.tick += 1
             frame = bars_frame(self.tick, width, height, int(c["bar_width"]), int(c["gap"]),
                                float(c["wavelength"]), float(c["amplitude"]), hot)
+        elif self.style_name == "drift":
+            self.tick += 3 if hot else 1
+            frame = drift_frame(self.tick, width, height, hot, int(c["seed"]))
         else:
             if self._stream is None:
                 self._stream = GlyphStream(width, height, str(c["glyph_set"]),

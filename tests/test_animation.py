@@ -12,8 +12,8 @@ def _chars(frame):
     return ["".join(c for c, _ in row) for row in frame]
 
 
-def test_registry_has_four_styles():
-    assert set(anim.STYLES) == {"beads", "scope", "bars", "glyphs"}
+def test_registry_has_five_styles():
+    assert set(anim.STYLES) == {"beads", "scope", "bars", "glyphs", "drift"}
 
 
 def test_resolve_merges_theme_default_under_user_config():
@@ -162,3 +162,71 @@ def test_render_maps_levels_to_theme_styles():
     for c in (theme.ACCENT, theme.ACCENT_BRIGHT, theme.MUTED):
         assert c.lower() in styles
     assert text.plain == "abcd"
+
+
+# ------------------------------------------------------------------ drift ----
+
+def _levels(frame):
+    return {lvl for row in frame for ch, lvl in row if ch != "\u2800"}
+
+
+def test_drift_frame_has_the_requested_size_and_is_braille():
+    f = anim.drift_frame(7, 17, 2)
+    assert len(f) == 2 and all(len(r) == 17 for r in f)
+    assert all(0x2800 <= ord(ch) <= 0x28FF for r in f for ch, _ in r)
+
+
+def test_drift_is_deterministic_and_moves_with_the_tick():
+    assert anim.drift_frame(5, 17, 2, seed=3) == anim.drift_frame(5, 17, 2, seed=3)
+    assert anim.drift_frame(5, 17, 2, seed=3) != anim.drift_frame(30, 17, 2, seed=3)
+    assert anim.drift_frame(5, 17, 2, seed=3) != anim.drift_frame(5, 17, 2, seed=4)
+
+
+def test_drift_plankton_rise_slowly():
+    a = anim.drift_particles(0, 34, 8, False, 0)
+    b = anim.drift_particles(4, 34, 8, False, 0)
+    assert len(a) == len(b) > 0
+    for (xa, ya, _), (xb, yb, _) in zip(a, b):
+        rise = (ya - yb) % 8          # y grows downward, so rising shrinks it
+        assert 0 < rise < 2.0, (ya, yb)
+        assert 0 <= xa < 34 and 0 <= xb < 34
+
+
+def test_drift_calm_is_never_bright_and_excited_is():
+    assert 3 not in _levels(anim.drift_frame(9, 30, 2, excited=False))
+    assert 3 in _levels(anim.drift_frame(9, 30, 2, excited=True))
+
+
+def test_drift_excited_swirls_wider():
+    calm = anim.drift_particles(10, 34, 8, False, 0)
+    hot = anim.drift_particles(10, 34, 8, True, 0)
+    assert calm != hot
+
+
+@pytest.mark.parametrize("w,h", [(1, 1), (2, 1), (5, 1), (5, 2), (60, 3)])
+def test_drift_survives_tiny_and_large_sizes(w, h):
+    for tick in (0, 1, 999):
+        for hot in (False, True):
+            f = anim.drift_frame(tick, w, h, excited=hot)
+            assert len(f) == h and all(len(r) == w for r in f)
+
+
+def test_resolve_accepts_drift():
+    assert anim.resolve({"style": "drift"}, {})["style"] == "drift"
+
+
+async def test_the_drift_widget_runs_and_excites():
+    from textual.app import App
+
+    class Host(App):
+        def compose(self):
+            yield anim.Animation(anim.resolve({"style": "drift", "height": 2}, {}), id="a")
+
+    app = Host()
+    async with app.run_test(size=(40, 6)) as pilot:
+        w = app.query_one("#a")
+        await pilot.pause()
+        before = w.tick
+        w.excite()
+        await pilot.pause(0.5)
+        assert w.tick > before and w.excited > 0
