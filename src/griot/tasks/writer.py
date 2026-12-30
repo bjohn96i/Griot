@@ -12,6 +12,11 @@ def set_field(path: Path, field: str, value: str) -> None:
     set_fields(path, {field: value})
 
 
+def _sep(value: str) -> str:
+    """No space after the colon when the value starts on the next line (a block list)."""
+    return "" if value.startswith(("\n", "\r\n")) else " "
+
+
 def set_fields(path: Path, fields: dict[str, str]) -> None:
     """Set several frontmatter fields in ONE atomic write; nothing else changes."""
     # Read with newline="" to preserve CRLF
@@ -42,10 +47,10 @@ def set_fields(path: Path, fields: dict[str, str]) -> None:
                     j += 1
                 del lines[i + 1:j]
                 close -= j - i - 1
-                lines[i] = f"{field}: {value}{terminator}"
+                lines[i] = f"{field}:{_sep(value)}{value}{terminator}"
                 break
         else:
-            lines.insert(close, f"{field}: {value}{eol}")
+            lines.insert(close, f"{field}:{_sep(value)}{value}{eol}")
             close += 1
     _atomic_write(path, "".join(lines))
 

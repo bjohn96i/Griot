@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="{{THEME_BG}}">
+<link rel="manifest" href="/manifest.json">
+<title>Griot</title>
+<style>{{PALETTE}}</style>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">GRIOT <span id="workspace" class="muted"></span></div>
+  <div class="bar-right">
+    <div id="today" class="today" title="steps done today" aria-label="steps done today"></div>
+    <span id="clock" class="muted"></span>
+    <button id="sound" class="ghost" aria-pressed="false" title="Sonar pings">ping off</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="needs" aria-label="What needs you">
+    <div class="label lume">Two bites</div>
+    <div id="bites" class="stack"></div>
+    <div id="owed-wrap"><div class="label err">You owe</div><div id="owed" class="stack"></div></div>
+    <div id="changed-wrap"><div class="label amber">Since you last looked</div><div id="changed" class="list"></div></div>
+    <div id="calls-wrap"><div class="label">Your calls</div><div id="calls" class="stack"></div></div>
+    <div class="label">This week</div>
+    <div id="week" class="week"></div>
+  </section>
+
+  <section class="map-wrap" aria-label="Thread map">
+    <svg id="map" viewBox="-1.08 -1.08 2.16 2.16" role="img" aria-label="Thread map"></svg>
+    <div class="legend muted">
+      <span><i class="dot moving"></i>moving</span>
+      <span><i class="dot waiting"></i>waiting</span>
+      <span><i class="dot parked"></i>parked</span>
+      <span><i class="dot changed"></i>changed</span>
+    </div>
+  </section>
+
+  <section id="detail" class="detail" aria-label="Selected thread">
+    <div class="empty muted">Tap a point or a bite.</div>
+  </section>
+</main>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="label">Park a thread</div>
+    <div id="sheet-title" class="title"></div>
+    <div class="muted small">Back when…</div>
+    <div id="chips" class="chips"></div>
+    <label class="small muted" for="custom">Or a date / trigger</label>
+    <input id="custom" placeholder="2027-01-12 or 'after the offsite'">
+    <label class="small muted" for="nextstep">First step when it comes back</label>
+    <input id="nextstep">
+    <div class="row">
+      <button id="park-go" class="primary">Park it</button>
+      <button id="kill-go" class="danger">Kill it</button>
+    </div>
+    <button id="sheet-close" class="ghost">Cancel</button>
+    <div class="muted small">Both count as decisions.</div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

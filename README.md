@@ -182,6 +182,29 @@ as soon as you start). Set `startup_prompt = ""` in the config to disable it.
 After updating the code, config, or theme, run `griot restart` — a plain `griot`
 re-attaches to the already-running session, which still shows the old build.
 
+### In a browser (`griot-web`, prototype)
+
+```bash
+uv run griot-web            # http://127.0.0.1:8737
+```
+
+The same threads, drawn for a visual reader: the map with project rings, two bites,
+what you owe, what changed since you last looked, this week, and a selected thread's
+resume card, steps and next step. It reads the vault and your `config.toml` directly,
+so it shows whatever workspace this machine is set to.
+
+- **Taps write to the vault.** Tick a step, park with a back-when, kill, wake. Each is
+  one atomic frontmatter write through `tasks/writer.py`, the same as a key press here.
+- **It never calls Claude.** Claude writes `Steps`, `Next` and the session trail
+  (`/griot:wrap`); the page only draws them. "Copy resume prompt" hands the trail to
+  your Claude Code session.
+- **Rewards:** a finished step arcs into the core, which brightens through the day.
+  Sonar pings are off until you tap `ping`.
+- **Phone:** works as a home-screen web app. It binds to `127.0.0.1` and has no login,
+  so only use `--host` with an address on a network you trust (e.g. Tailscale).
+
+Standard library only; no new dependencies.
+
 ## Features
 
 **Workstation / launcher**
